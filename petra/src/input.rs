@@ -2252,6 +2252,7 @@ mod tests {
                             wrap: crate::tree::TextWrap::Clip,
                             max_lines: None,
                             runs: Vec::new(),
+                            marks: Vec::new(),
                         }),
                         ..crate::frame::PaintContent::default()
                     }

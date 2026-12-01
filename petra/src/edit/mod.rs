@@ -22,6 +22,7 @@
 //! `.agents/notes/implemented/feature/2026-11-27-vs-code-editor-not-a-modal-port.md`
 //! in the GOrgOn repository; the plan is `specs/006-editor/plan.md` there.
 
+pub mod brackets;
 pub mod buffer;
 pub mod command;
 mod fenwick;
@@ -29,6 +30,7 @@ pub mod find;
 pub mod history;
 pub mod keymap;
 pub mod motion;
+pub mod rows;
 pub mod selection;
 pub mod state;
 pub mod transaction;
@@ -37,7 +39,8 @@ pub use buffer::TextBuffer;
 pub use command::{EditCommand, Motion};
 pub use find::{FindOptions, Finder};
 pub use history::{EditKind, History};
-pub use keymap::{KeyAction, Keymap};
+pub use keymap::{FoldAction, KeyAction, Keymap, Lookup};
+pub use rows::{Fold, RowLayout, Wrap};
 pub use selection::{Selection, Selections};
 pub use state::{EditorConfig, EditorState, Outcome};
 pub use transaction::{Assoc, Change, EditRecord, Transaction};
