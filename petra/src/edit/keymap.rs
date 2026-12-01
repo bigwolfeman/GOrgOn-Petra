@@ -262,10 +262,18 @@ impl Keymap {
             );
         }
         for c in ['[', '{'] {
-            map.bind(KeyCode::Char(c), CTRL_SHIFT, KeyAction::Fold(FoldAction::Fold));
+            map.bind(
+                KeyCode::Char(c),
+                CTRL_SHIFT,
+                KeyAction::Fold(FoldAction::Fold),
+            );
         }
         for c in [']', '}'] {
-            map.bind(KeyCode::Char(c), CTRL_SHIFT, KeyAction::Fold(FoldAction::Unfold));
+            map.bind(
+                KeyCode::Char(c),
+                CTRL_SHIFT,
+                KeyAction::Fold(FoldAction::Unfold),
+            );
         }
         let k = Pending {
             key: KeyCode::Char('k'),
@@ -280,9 +288,24 @@ impl Keymap {
         // VS Code's fold-all is Ctrl+K Ctrl+0, but Ctrl+0 is the shell's
         // text-size reset and never reaches the editor; Ctrl+K then a bare 0
         // is the nearest free chord.
-        map.bind_after(k, KeyCode::Char('0'), NONE, KeyAction::Fold(FoldAction::FoldAll));
-        map.bind_after(k, KeyCode::Char('0'), CTRL, KeyAction::Fold(FoldAction::FoldAll));
-        map.bind_after(k, KeyCode::Char('j'), CTRL, KeyAction::Fold(FoldAction::UnfoldAll));
+        map.bind_after(
+            k,
+            KeyCode::Char('0'),
+            NONE,
+            KeyAction::Fold(FoldAction::FoldAll),
+        );
+        map.bind_after(
+            k,
+            KeyCode::Char('0'),
+            CTRL,
+            KeyAction::Fold(FoldAction::FoldAll),
+        );
+        map.bind_after(
+            k,
+            KeyCode::Char('j'),
+            CTRL,
+            KeyAction::Fold(FoldAction::UnfoldAll),
+        );
         map
     }
 
@@ -310,7 +333,11 @@ impl Keymap {
                 .find(|(p, k, m, _)| *p == first && *k == key && *m == mods)
                 .map_or(Lookup::Unbound, |(_, _, _, a)| Lookup::Action(a));
         }
-        if self.sequences.iter().any(|(p, ..)| p.key == key && p.mods == mods) {
+        if self
+            .sequences
+            .iter()
+            .any(|(p, ..)| p.key == key && p.mods == mods)
+        {
             return Lookup::Prefix(Pending { key, mods });
         }
         self.lookup(key, modifiers)
@@ -320,7 +347,9 @@ impl Keymap {
     /// Every binding, single keys and then two-key chords, as
     /// `(first key, key, modifiers, action)`: for a menu or a palette that
     /// shows chords.
-    pub fn bindings(&self) -> impl Iterator<Item = (Option<(KeyCode, Modifiers)>, KeyCode, Modifiers, &KeyAction)> {
+    pub fn bindings(
+        &self,
+    ) -> impl Iterator<Item = (Option<(KeyCode, Modifiers)>, KeyCode, Modifiers, &KeyAction)> {
         let single = self
             .entries
             .iter()
@@ -404,12 +433,18 @@ mod tests {
             map.resolve(Some(k), KeyCode::Char('0'), Modifiers::NONE),
             Lookup::Action(&KeyAction::Fold(FoldAction::FoldAll))
         );
-        assert_eq!(map.resolve(Some(k), KeyCode::Char('q'), ctrl), Lookup::Unbound);
+        assert_eq!(
+            map.resolve(Some(k), KeyCode::Char('q'), ctrl),
+            Lookup::Unbound
+        );
         assert_eq!(
             map.resolve(None, KeyCode::Char('d'), ctrl),
             Lookup::Action(&KeyAction::Edit(EditCommand::AddNextMatch))
         );
-        let ctrl_shift = Modifiers { shift: true, ..ctrl };
+        let ctrl_shift = Modifiers {
+            shift: true,
+            ..ctrl
+        };
         assert_eq!(
             map.resolve(None, KeyCode::Char('|'), ctrl_shift),
             Lookup::Action(&KeyAction::Edit(EditCommand::JumpToBracket))

@@ -50,7 +50,12 @@ impl Fold {
 /// Lines to visual rows. See the module docs.
 #[derive(Clone, Debug, Default)]
 pub struct RowLayout {
+    /// Sorted by header, then by last line.
     folds: Vec<Fold>,
+    /// The union of the folds' hidden lines: sorted, disjoint, never
+    /// touching. Every "is this line hidden" question is a binary search
+    /// here, so a file folded at every function stays cheap to draw.
+    hidden: Vec<Range<usize>>,
     wrap: Option<Wrap>,
     /// Wrap segments per line (all `1` without wrap); empty when the layout
     /// is the identity.
@@ -134,37 +139,41 @@ impl RowLayout {
         }
     }
 
+    /// The cells every row after the first of `text` is indented by
+    /// ([`wrap_indent`]); `0` with wrap off.
+    #[must_use]
+    pub fn segment_indent(&self, text: &str) -> usize {
+        self.wrap.map_or(0, |wrap| wrap_indent(text, wrap))
+    }
+
     /// Whether a fold hides `line`.
     #[must_use]
     pub fn is_hidden(&self, line: usize) -> bool {
-        self.folds.iter().any(|f| f.hidden().contains(&line))
+        self.hidden_range(line).is_some()
+    }
+
+    /// The merged hidden range holding `line`.
+    fn hidden_range(&self, line: usize) -> Option<&Range<usize>> {
+        let i = self.hidden.partition_point(|r| r.end <= line);
+        self.hidden.get(i).filter(|r| r.start <= line)
     }
 
     /// The fold whose header is `line`, outermost first.
     #[must_use]
     pub fn fold_at(&self, line: usize) -> Option<Fold> {
-        self.folds
-            .iter()
+        // Sorted by (header, last): the group for `line` ends just before
+        // the first fold headed after it, and its last member is outermost.
+        let end = self.folds.partition_point(|f| f.header <= line);
+        end.checked_sub(1)
+            .map(|i| self.folds[i])
             .filter(|f| f.header == line)
-            .max_by_key(|f| f.last)
-            .copied()
     }
 
     /// `line`, or the header of the outermost fold hiding it.
     fn visible_line(&self, line: usize) -> usize {
-        let mut line = line;
-        // Nested folds: climb to the outermost hidden-line header.
-        loop {
-            match self
-                .folds
-                .iter()
-                .filter(|f| f.hidden().contains(&line))
-                .min_by_key(|f| f.header)
-            {
-                Some(f) => line = f.header,
-                None => return line,
-            }
-        }
+        // A merged range starts on the line after the outermost header that
+        // hides it: nested and chained folds merge into their outer one.
+        self.hidden_range(line).map_or(line, |r| r.start - 1)
     }
 
     /// Set or clear soft wrap, measuring every line once.
@@ -185,16 +194,16 @@ impl RowLayout {
     /// changed.
     pub fn fold(&mut self, folds: &[Fold], buffer: &TextBuffer) -> bool {
         let last_line = buffer.len_lines() - 1;
-        let mut changed = false;
-        for f in folds {
-            if f.last <= f.header || f.last > last_line || self.folds.contains(f) {
-                continue;
-            }
-            self.folds.push(*f);
-            changed = true;
-        }
+        let before = self.folds.len();
+        self.folds.extend(
+            folds
+                .iter()
+                .filter(|f| f.last > f.header && f.last <= last_line),
+        );
+        self.folds.sort_unstable();
+        self.folds.dedup();
+        let changed = self.folds.len() != before;
         if changed {
-            self.folds.sort();
             self.rebuild(buffer);
         }
         changed
@@ -207,6 +216,9 @@ impl RowLayout {
 
     /// Open every fold that hides `line`. `true` when one opened.
     pub fn reveal(&mut self, line: usize, buffer: &TextBuffer) -> bool {
+        if !self.is_hidden(line) {
+            return false;
+        }
         self.unfold_where(buffer, |f| f.hidden().contains(&line))
     }
 
@@ -272,7 +284,11 @@ impl RowLayout {
     /// Segment count of one line.
     fn count(&self, text: &str) -> u32 {
         match self.wrap {
-            Some(wrap) => wrap_starts(text, wrap).len() as u32,
+            Some(wrap) => {
+                let mut rows = 1;
+                wrap_breaks(text, wrap, |_| rows += 1);
+                rows
+            }
             None => 1,
         }
     }
@@ -286,6 +302,7 @@ impl RowLayout {
     fn rebuild_tree(&mut self, buffer: &TextBuffer) {
         if self.is_identity() {
             self.segments = Vec::new();
+            self.hidden = Vec::new();
             self.tree = Fenwick::default();
             return;
         }
@@ -318,6 +335,9 @@ impl RowLayout {
                 segments[l] as usize
             }
         }));
+        // Ranges that touch merged above (`start <= end`), so a chained
+        // fold answers its outermost header.
+        self.hidden = merged;
     }
 
     /// The caret `delta` visual rows up (`< 0`) or down from `head`, aiming
@@ -341,8 +361,18 @@ impl RowLayout {
         let text = buffer.line(line);
         let starts = self.segment_starts(&text);
         let seg = segment_index(&starts, head - start);
+        // The goal is a drawn column on the row: a continuation row's
+        // indent counts.
+        let lead = |text: &str, seg: usize| {
+            if seg > 0 {
+                self.segment_indent(text)
+            } else {
+                0
+            }
+        };
         let goal = goal.unwrap_or_else(|| {
             cells_to(&text, head - start, tab) - cells_to(&text, starts[seg], tab)
+                + lead(&text, seg)
         });
         let row = self.row_of_line(line) + if self.is_hidden(line) { 0 } else { seg };
         let target = row as isize + delta;
@@ -361,16 +391,59 @@ impl RowLayout {
         let to = tstarts.get(tseg + 1).copied();
         let piece = &ttext[from..to.unwrap_or(ttext.len())];
         let base = cells_to(&ttext, from, tab);
-        let mut at = from + byte_at_cells_from(piece, goal, base, tab);
+        let in_row = goal.saturating_sub(lead(&ttext, tseg));
+        let mut at = from + byte_at_cells_from(piece, in_row, base, tab);
         if let Some(to) = to
             && at >= to
         {
             // The end of a wrapped row is the next row's start; stay on
             // this row, before its last char.
-            at = ttext[..to].char_indices().next_back().map_or(from, |(i, _)| i.max(from));
+            at = ttext[..to]
+                .char_indices()
+                .next_back()
+                .map_or(from, |(i, _)| i.max(from));
         }
         (tstart + at, goal)
     }
+}
+
+/// The drawn width of `text`'s leading whitespace, or `None` for a blank
+/// line.
+fn indent_of(text: &str, tab: usize) -> Option<usize> {
+    let body = text.trim_start_matches([' ', '\t']);
+    if body.is_empty() {
+        return None;
+    }
+    Some(cells_to(text, text.len() - body.len(), tab))
+}
+
+/// Whether `line` heads an indentation fold: the next non-blank line is
+/// indented deeper. Cheap: it reads only up to that line.
+#[must_use]
+pub fn indent_foldable(buffer: &TextBuffer, line: usize, tab: usize) -> bool {
+    let Some(own) = indent_of(&buffer.line(line), tab) else {
+        return false;
+    };
+    (line + 1..buffer.len_lines())
+        .find_map(|l| indent_of(&buffer.line(l), tab))
+        .is_some_and(|next| next > own)
+}
+
+/// The indentation fold headed at `line`, for text with no syntax tree:
+/// every following line indented deeper than it (blank lines inside
+/// included, trailing blank lines left out).
+#[must_use]
+pub fn indent_fold(buffer: &TextBuffer, line: usize, tab: usize) -> Option<Fold> {
+    let own = indent_of(&buffer.line(line), tab)?;
+    let mut last = None;
+    for l in line + 1..buffer.len_lines() {
+        match indent_of(&buffer.line(l), tab) {
+            None => {}
+            Some(i) if i > own => last = Some(l),
+            Some(_) => break,
+        }
+    }
+    last.map(|last| Fold { header: line, last })
 }
 
 /// The index of the segment holding byte `at` of a line split at `starts`.
@@ -397,15 +470,61 @@ fn byte_at_cells_from(piece: &str, cells: usize, base: usize, tab: usize) -> usi
     piece.len()
 }
 
+/// The cells a wrapped line's later rows are indented by: the line's own
+/// indentation, as VS Code's default `wrappingIndent: same` draws it. `0`
+/// when that would leave a row less than half the width.
+#[must_use]
+pub fn wrap_indent(text: &str, wrap: Wrap) -> usize {
+    let tab = wrap.tab.max(1);
+    let mut col = 0;
+    for c in text.chars() {
+        match c {
+            ' ' => col += 1,
+            '\t' => col = (col / tab + 1) * tab,
+            _ => break,
+        }
+    }
+    if col * 2 > wrap.cells.max(1) { 0 } else { col }
+}
+
 /// Where `text` wraps at `wrap.cells`: the byte start of every visual row.
 /// A row breaks after the last space that fits; a row with no space breaks
-/// at the cell that does not fit. Always starts with `0`; a line that fits
-/// is one row.
+/// at the cell that does not fit. Rows after the first are
+/// [`wrap_indent`] cells narrower. Always starts with `0`; a line that
+/// fits is one row.
 #[must_use]
 pub fn wrap_starts(text: &str, wrap: Wrap) -> Vec<usize> {
-    let width = wrap.cells.max(1);
-    let tab = wrap.tab.max(1);
     let mut starts = vec![0];
+    wrap_breaks(text, wrap, |cut| starts.push(cut));
+    starts
+}
+
+/// Call `on_break` with the byte start of every row after the first, in
+/// order: [`wrap_starts`] without its `Vec`, so measuring a whole file for
+/// wrap allocates nothing per line.
+fn wrap_breaks(text: &str, wrap: Wrap, mut on_break: impl FnMut(usize)) {
+    let first_width = wrap.cells.max(1);
+    // Every char but a tab is one cell, so a line no longer in bytes than
+    // the width, with no tab, is one row.
+    if text.len() <= first_width && !text.contains('\t') {
+        return;
+    }
+    let indent = wrap_indent(text, wrap);
+    let tab_w = wrap.tab.max(1);
+    // The cells of the leading whitespace, whatever wrap_indent keeps.
+    let indent_end = text
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .fold(0, |col, c| {
+            if c == '\t' {
+                (col / tab_w + 1) * tab_w
+            } else {
+                col + 1
+            }
+        });
+    let mut width = first_width;
+    let tab = wrap.tab.max(1);
+    let mut last_start = 0usize;
     let mut row_start_col = 0usize;
     let mut col = 0usize;
     let mut last_space: Option<(usize, usize)> = None; // (byte after it, col after it)
@@ -415,21 +534,24 @@ pub fn wrap_starts(text: &str, wrap: Wrap) -> Vec<usize> {
         } else {
             col + 1
         };
-        if next - row_start_col > width && i > *starts.last().unwrap_or(&0) {
+        if next - row_start_col > width && i > last_start {
             let (cut, cut_col) = match last_space {
-                Some((b, cc)) if b > *starts.last().unwrap_or(&0) => (b, cc),
+                Some((b, cc)) if b > last_start => (b, cc),
                 _ => (i, col),
             };
-            starts.push(cut);
+            on_break(cut);
+            last_start = cut;
             row_start_col = cut_col;
             last_space = None;
+            width = first_width - indent;
         }
         col = next;
-        if c == ' ' || c == '\t' {
+        // A break inside the leading indentation would leave a row of
+        // blanks; the first break point is after the first word.
+        if (c == ' ' || c == '\t') && col > indent_end {
             last_space = Some((i + c.len_utf8(), col));
         }
     }
-    starts
 }
 
 #[cfg(test)]
@@ -440,6 +562,89 @@ mod tests {
     fn buffer(lines: usize) -> crate::edit::TextBuffer {
         let text: Vec<String> = (0..lines).map(|i| format!("line {i}")).collect();
         crate::edit::TextBuffer::from_str(&text.join("\n"))
+    }
+
+    #[test]
+    fn many_folds_answer_by_binary_search_and_nest() {
+        let b = buffer(100);
+        let mut rows = RowLayout::default();
+        // Siblings, a nested pair, and a fold headed on another's last
+        // hidden line (a chain).
+        let folds = [
+            Fold {
+                header: 10,
+                last: 20,
+            },
+            Fold {
+                header: 12,
+                last: 15,
+            },
+            Fold {
+                header: 30,
+                last: 35,
+            },
+            Fold {
+                header: 35,
+                last: 40,
+            },
+            Fold {
+                header: 50,
+                last: 55,
+            },
+        ];
+        assert!(rows.fold(&folds, &b));
+        assert!(
+            !rows.fold(&folds, &b),
+            "folding the same regions again changes nothing"
+        );
+        assert_eq!(rows.folds().len(), 5);
+        assert_eq!(
+            rows.fold_at(10),
+            Some(Fold {
+                header: 10,
+                last: 20
+            })
+        );
+        assert_eq!(rows.fold_at(11), None);
+        assert!(rows.is_hidden(13) && rows.is_hidden(20) && !rows.is_hidden(21));
+        assert!(!rows.is_hidden(10) && !rows.is_hidden(50) && rows.is_hidden(51));
+        // A hidden line answers its outermost header.
+        assert_eq!(rows.row_of_line(14), rows.row_of_line(10));
+        assert_eq!(rows.row_of_line(38), rows.row_of_line(30));
+        // 10 + 5 + 10 hidden lines.
+        assert_eq!(rows.total_rows(&b), 100 - 10 - 10 - 5);
+        assert!(rows.reveal(38, &b));
+        assert!(!rows.is_hidden(38));
+        assert!(!rows.reveal(38, &b), "a shown line reveals nothing");
+    }
+
+    #[test]
+    fn continuation_rows_take_the_line_indent() {
+        let wrap = Wrap { cells: 20, tab: 4 };
+        let text = "    aaaa bbbb cccc dddd eeee";
+        assert_eq!(super::wrap_indent(text, wrap), 4);
+        let starts = wrap_starts(text, wrap);
+        // Row 1 holds 20 cells; later rows 16, after the 4-cell indent.
+        assert_eq!(starts, vec![0, 19]);
+        let solid = format!("    {}", "x".repeat(40));
+        assert_eq!(wrap_starts(&solid, wrap), vec![0, 20, 36]);
+        // An indent past half the width is dropped.
+        assert_eq!(super::wrap_indent(&format!("{}x", " ".repeat(12)), wrap), 0);
+    }
+
+    #[test]
+    fn indentation_folds_take_the_deeper_lines() {
+        let b = crate::edit::TextBuffer::from_str("a:\n  b\n\n  c\nd\n  e");
+        assert!(super::indent_foldable(&b, 0, 4));
+        assert!(!super::indent_foldable(&b, 1, 4));
+        assert_eq!(
+            super::indent_fold(&b, 0, 4),
+            Some(Fold { header: 0, last: 3 })
+        );
+        assert_eq!(
+            super::indent_fold(&b, 4, 4),
+            Some(Fold { header: 4, last: 5 })
+        );
     }
 
     #[test]
@@ -471,7 +676,10 @@ mod tests {
     fn nested_folds_hide_the_union() {
         let b = buffer(12);
         let mut rows = RowLayout::default();
-        rows.fold(&[Fold { header: 3, last: 4 }, Fold { header: 1, last: 8 }], &b);
+        rows.fold(
+            &[Fold { header: 3, last: 4 }, Fold { header: 1, last: 8 }],
+            &b,
+        );
         assert_eq!(rows.total_rows(&b), 12 - 7);
         assert_eq!(rows.row_of_line(4), 1);
     }
@@ -501,7 +709,13 @@ mod tests {
     fn up_and_down_move_by_visual_row() {
         let mut s = EditorState::new("abcdefghijklmnopqrstu\nxy", EditorConfig::default());
         s.set_wrap(Some(10));
-        s.apply(EditCommand::PlaceCaret { at: 3, extend: false }, 0);
+        s.apply(
+            EditCommand::PlaceCaret {
+                at: 3,
+                extend: false,
+            },
+            0,
+        );
         s.apply(
             EditCommand::Move {
                 motion: crate::edit::Motion::Down,
@@ -509,7 +723,11 @@ mod tests {
             },
             0,
         );
-        assert_eq!(s.selections().primary().head, 13, "the next segment, same column");
+        assert_eq!(
+            s.selections().primary().head,
+            13,
+            "the next segment, same column"
+        );
         s.apply(
             EditCommand::Move {
                 motion: crate::edit::Motion::Down,
@@ -517,7 +735,11 @@ mod tests {
             },
             0,
         );
-        assert_eq!(s.selections().primary().head, 21, "the last segment is short");
+        assert_eq!(
+            s.selections().primary().head,
+            21,
+            "the last segment is short"
+        );
         s.apply(
             EditCommand::Move {
                 motion: crate::edit::Motion::Down,
@@ -539,22 +761,46 @@ mod tests {
             0,
         );
         // A line added above shifts the fold down.
-        s.apply(EditCommand::PlaceCaret { at: 0, extend: false }, 0);
+        s.apply(
+            EditCommand::PlaceCaret {
+                at: 0,
+                extend: false,
+            },
+            0,
+        );
         s.apply(EditCommand::Newline, 0);
         assert_eq!(s.rows().folds(), &[Fold { header: 5, last: 7 }]);
         // Typing on the header line keeps it.
         let header = s.buffer().line_end(5);
-        s.apply(EditCommand::PlaceCaret { at: header, extend: false }, 0);
+        s.apply(
+            EditCommand::PlaceCaret {
+                at: header,
+                extend: false,
+            },
+            0,
+        );
         s.apply(EditCommand::Insert("x".into()), 0);
         assert_eq!(s.rows().folds().len(), 1);
         // An edit below keeps it too.
         let below = s.buffer().line_start(9);
-        s.apply(EditCommand::PlaceCaret { at: below, extend: false }, 0);
+        s.apply(
+            EditCommand::PlaceCaret {
+                at: below,
+                extend: false,
+            },
+            0,
+        );
         s.apply(EditCommand::Insert("y".into()), 0);
         assert_eq!(s.rows().folds().len(), 1);
         // A caret moved into the hidden lines opens it.
         let inside = s.buffer().line_start(6);
-        s.apply(EditCommand::PlaceCaret { at: inside, extend: false }, 0);
+        s.apply(
+            EditCommand::PlaceCaret {
+                at: inside,
+                extend: false,
+            },
+            0,
+        );
         assert!(s.rows().folds().is_empty());
     }
 }

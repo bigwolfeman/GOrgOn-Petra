@@ -178,6 +178,12 @@ impl EditorState {
         self.page_lines = lines.max(1);
     }
 
+    /// Lines a page move travels (the view's height in rows, less one).
+    #[must_use]
+    pub fn page_lines(&self) -> usize {
+        self.page_lines
+    }
+
     /// Increments on every change to the text, undo and redo included.
     #[must_use]
     pub fn version(&self) -> u64 {

@@ -51,7 +51,9 @@ use crate::tree::{
     TextMark, TextRun, TextWrap, ViewNode,
 };
 
-pub use decor::{Decorations, FoldMark, GutterMark, Lane, Layer, RangeKind, RowBand};
+pub use decor::{
+    Decorations, FoldMark, GutterMark, Lane, Layer, RangeKind, RowBand, RulerMark, Tick,
+};
 
 /// The key of the scroll that holds the rows: the node whose scroll offset
 /// sideways moves change, and the one that holds focus.
@@ -179,21 +181,26 @@ impl Default for CodeLine {
     }
 }
 
-/// A canvas `w` wide that stretches to its row's height.
+/// A canvas `w` wide that stretches to its row's height. A lane with no
+/// marks is an empty box of the same width, so it paints nothing and is
+/// counted as nothing rather than as a canvas that drew no shape.
 fn lane(key: &str, list: Arc<DrawList>, w: f32) -> ViewNode {
-    ViewNode::new(NodeKind::Canvas, key)
-        .with_props(Props {
+    let node = if list.is_empty() {
+        ViewNode::new(NodeKind::Stack, key)
+    } else {
+        ViewNode::new(NodeKind::Canvas, key).with_props(Props {
             canvas: Some(list),
             ..Props::default()
         })
-        .with_constraints(Constraints {
-            horizontal: AxisConstraint {
-                min: Some(w),
-                max: Some(w),
-                priority: 0,
-            },
-            vertical: AxisConstraint::default(),
-        })
+    };
+    node.with_constraints(Constraints {
+        horizontal: AxisConstraint {
+            min: Some(w),
+            max: Some(w),
+            priority: 0,
+        },
+        vertical: AxisConstraint::default(),
+    })
 }
 
 /// One row: the pinned gutter cell, then the code.
@@ -238,13 +245,22 @@ pub fn code_line(line: CodeLine) -> ViewNode {
     );
     let changes = lane(
         "changes",
-        decor::change_list(&gutter, if segment == 0 { fold } else { None }, height, scale),
+        decor::change_list(
+            &gutter,
+            if segment == 0 { fold } else { None },
+            height,
+            scale,
+        ),
         decor::CHANGE_LANE * scale,
     );
     let band_token = band
         .or(current.then_some(RowBand::Current))
         .map(RowBand::token);
-    let mut cell = flush("gutter-cell", Axis::Horizontal, vec![glyphs, numbers, changes]);
+    let mut cell = flush(
+        "gutter-cell",
+        Axis::Horizontal,
+        vec![glyphs, numbers, changes],
+    );
     cell.props.pinned = Some(true);
     cell.props.z = Some(1);
     cell.props
@@ -382,6 +398,14 @@ pub fn code_view_with_overview(view: ViewNode, overview: Arc<DrawList>) -> ViewN
     let mut frame = flush(FRAME_KEY, Axis::Horizontal, vec![view, ruler]);
     frame.props.tokens.insert("background".into(), t(GROUND));
     frame
+}
+
+/// `view` in the frame keyed [`FRAME_KEY`] with no ruler: a read-only text
+/// view keeps the same path to its scroll as an editor's, so one id names
+/// the code view of every tile.
+#[must_use]
+pub fn code_frame(view: ViewNode) -> ViewNode {
+    flush(FRAME_KEY, Axis::Horizontal, vec![view])
 }
 
 /// Where in a row a pointer is.
@@ -594,6 +618,12 @@ mod tests {
         assert_eq!(find(&row, "text").expect("text").props.marks, vec![caret]);
         let glyphs = find(&row, "glyphs").expect("glyph lane");
         assert_eq!(glyphs.kind, NodeKind::Canvas);
+        let bare = code_line(CodeLine::default());
+        assert_eq!(
+            find(&bare, "glyphs").map(|g| g.kind),
+            Some(NodeKind::Stack),
+            "a lane with no marks is an empty box"
+        );
         assert_eq!(glyphs.props.canvas.as_ref().map(|c| c.len()), Some(1));
         let changes = find(&row, "changes").expect("change lane");
         // The bar and the chevron.

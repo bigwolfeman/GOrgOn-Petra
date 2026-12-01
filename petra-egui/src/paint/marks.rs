@@ -89,7 +89,8 @@ pub(super) fn paint_over(
                 continue;
             };
             if shape == MarkShape::Caret {
-                let stand = crate::text::caret_rect(galley, mark.range.start).translate(at.to_vec2());
+                let stand =
+                    crate::text::caret_rect(galley, mark.range.start).translate(at.to_vec2());
                 let bar = Rect::from_min_size(
                     egui::pos2(stand.min.x.min(limit.max.x - unit), stand.min.y),
                     egui::vec2(unit, stand.height()),
@@ -101,7 +102,9 @@ pub(super) fn paint_over(
             if shape == MarkShape::Dots {
                 let text = galley.text();
                 let mut at_byte = mark.range.start;
-                for c in text[mark.range.start.min(text.len())..mark.range.end.min(text.len())].chars() {
+                for c in
+                    text[mark.range.start.min(text.len())..mark.range.end.min(text.len())].chars()
+                {
                     let next = at_byte + c.len_utf8();
                     for cell in crate::text::glyph_rects(galley, &(at_byte..next)) {
                         let r = cell.translate(at.to_vec2());
@@ -136,7 +139,10 @@ fn under(painter: &Painter, shape: MarkShape, r: Rect, unit: f32, color: Color32
         }
         MarkShape::Rule => {
             painter.rect_filled(
-                Rect::from_min_max(egui::pos2(r.min.x, bottom - unit), egui::pos2(r.max.x, bottom)),
+                Rect::from_min_max(
+                    egui::pos2(r.min.x, bottom - unit),
+                    egui::pos2(r.max.x, bottom),
+                ),
                 0.0,
                 color,
             );
@@ -199,7 +205,10 @@ fn under(painter: &Painter, shape: MarkShape, r: Rect, unit: f32, color: Color32
             let x0 = r.min.x + w * 0.2;
             let x1 = r.max.x - w * 0.15;
             let head = (r.height() * 0.15).min(w * 0.3);
-            painter.line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], Stroke::new(unit, color));
+            painter.line_segment(
+                [egui::pos2(x0, y), egui::pos2(x1, y)],
+                Stroke::new(unit, color),
+            );
             painter.line_segment(
                 [egui::pos2(x1 - head, y - head), egui::pos2(x1, y)],
                 Stroke::new(unit, color),

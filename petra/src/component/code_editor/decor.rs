@@ -100,7 +100,11 @@ impl RangeKind {
                 // VS Code draws a hint as three dots under its first
                 // characters, not the whole range.
                 let end = range.end.min(range.start + 3).max(range.start);
-                vec![TextMark::new(range.start..end, MarkShape::Dotted, tok(HINT_INK))]
+                vec![TextMark::new(
+                    range.start..end,
+                    MarkShape::Dotted,
+                    tok(HINT_INK),
+                )]
             }
         }
     }
@@ -112,6 +116,16 @@ impl RangeKind {
             Self::FindMatch | Self::FindCurrent | Self::WordHighlight => Some(Lane::Centre),
             Self::Error | Self::Warning | Self::Info => Some(Lane::Right),
             Self::BracketPair | Self::Hint => None,
+        }
+    }
+
+    /// The ruler shape: kinds that share a lane differ by shape, not only
+    /// by ink.
+    fn tick(self) -> Tick {
+        match self {
+            Self::Error => Tick::Full,
+            Self::FindMatch | Self::FindCurrent | Self::WordHighlight | Self::Warning => Tick::Half,
+            Self::Info | Self::Hint | Self::BracketPair => Tick::Wedge,
         }
     }
 
@@ -171,6 +185,15 @@ impl GutterMark {
             }
             Self::Error | Self::Warning | Self::Info => Some(Lane::Right),
             Self::Breakpoint | Self::BreakpointReady => None,
+        }
+    }
+
+    /// The ruler shape, as [`RangeKind`] has one.
+    fn tick(self) -> Tick {
+        match self {
+            Self::Added | Self::Error | Self::Breakpoint | Self::BreakpointReady => Tick::Full,
+            Self::Modified | Self::Warning => Tick::Half,
+            Self::DeletedAbove | Self::DeletedBelow | Self::Info => Tick::Wedge,
         }
     }
 
@@ -235,6 +258,35 @@ pub enum Lane {
     Centre,
     /// Diagnostics.
     Right,
+}
+
+/// How a mark stands on the overview ruler. Two kinds that share a lane
+/// (added and modified lines, an error and a warning, the selection and a
+/// find match) never differ by ink alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tick {
+    /// The lane's full width: added lines, errors, the selection.
+    Full,
+    /// Half the lane's width: modified lines, warnings, find matches.
+    Half,
+    /// A wedge pointing at the text, never shorter than it is wide:
+    /// deleted lines, information.
+    Wedge,
+}
+
+/// One mark on the overview ruler: visual rows `first..=last`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RulerMark {
+    /// The first visual row.
+    pub first: usize,
+    /// The last visual row.
+    pub last: usize,
+    /// The lane.
+    pub lane: Lane,
+    /// The token it is drawn in.
+    pub ink: &'static str,
+    /// Its shape.
+    pub tick: Tick,
 }
 
 /// One producer's decorations.
@@ -313,7 +365,10 @@ impl Decorations {
 
     /// Every range of every layer that overlaps `window` (a caret-sized
     /// range touching the window counts), in layer order.
-    pub fn ranges_in(&self, window: Range<usize>) -> impl Iterator<Item = (Range<usize>, RangeKind)> + '_ {
+    pub fn ranges_in(
+        &self,
+        window: Range<usize>,
+    ) -> impl Iterator<Item = (Range<usize>, RangeKind)> + '_ {
         self.layers.values().flat_map(move |layer| {
             let from = window.start.saturating_sub(layer.longest);
             let at = layer.ranges.partition_point(|(r, _)| r.start < from);
@@ -368,7 +423,8 @@ impl Decorations {
                     let was_empty = range.start == range.end;
                     let swallowed =
                         !was_empty && range.start >= r.start_byte && range.end <= r.old_end_byte;
-                    *range = map(range.start, false)..map(range.end, true).max(map(range.start, false));
+                    *range =
+                        map(range.start, false)..map(range.end, true).max(map(range.start, false));
                     !swallowed
                 });
                 let (a, b, nb) = (r.start_point.0, r.old_end_point.0, r.new_end_point.0);
@@ -391,20 +447,34 @@ impl Decorations {
 
     /// Every mark as an overview-ruler entry: `(first line, last line,
     /// lane, token)`. Ranges are given as lines through `line_of`.
-    pub fn overview(
-        &self,
-        line_of: impl Fn(usize) -> usize,
-    ) -> Vec<(usize, usize, Lane, &'static str)> {
+    pub fn overview(&self, line_of: impl Fn(usize) -> usize) -> Vec<RulerMark> {
         let mut out = Vec::new();
         for layer in self.layers.values() {
             for (range, kind) in &layer.ranges {
+                // A word highlight is too common to mark: every identifier
+                // the caret rests on would paint the ruler.
+                if *kind == RangeKind::WordHighlight {
+                    continue;
+                }
                 if let Some(lane) = kind.lane() {
-                    out.push((line_of(range.start), line_of(range.end), lane, kind.ruler_ink()));
+                    out.push(RulerMark {
+                        first: line_of(range.start),
+                        last: line_of(range.end),
+                        lane,
+                        ink: kind.ruler_ink(),
+                        tick: kind.tick(),
+                    });
                 }
             }
             for (line, mark) in &layer.lines {
                 if let Some(lane) = mark.lane() {
-                    out.push((*line, *line, lane, mark.ink()));
+                    out.push(RulerMark {
+                        first: *line,
+                        last: *line,
+                        lane,
+                        ink: mark.ink(),
+                        tick: mark.tick(),
+                    });
                 }
             }
         }
@@ -480,7 +550,11 @@ pub fn glyph_list(marks: &[GutterMark], height: f32, scale: f32) -> Arc<DrawList
     let (cx, cy) = (GLYPH_LANE * s / 2.0, height / 2.0);
     let r = 4.0 * s;
     let mut commands = Vec::new();
-    let mut lane: Vec<GutterMark> = marks.iter().copied().filter(|m| m.in_glyph_lane()).collect();
+    let mut lane: Vec<GutterMark> = marks
+        .iter()
+        .copied()
+        .filter(|m| m.in_glyph_lane())
+        .collect();
     lane.sort_by_key(|m| std::cmp::Reverse(*m));
     for mark in lane {
         match mark {
@@ -564,7 +638,11 @@ pub fn change_list(
                 commands.push(Command::Pop);
             }
             GutterMark::DeletedAbove => commands.push(poly(
-                &[(x - 1.0 * s, 0.0), (x + 6.0 * s, 0.0), (x - 1.0 * s, 5.0 * s)],
+                &[
+                    (x - 1.0 * s, 0.0),
+                    (x + 6.0 * s, 0.0),
+                    (x - 1.0 * s, 5.0 * s),
+                ],
                 filled(mark.ink()),
                 true,
             )),
@@ -585,8 +663,16 @@ pub fn change_list(
         let cy = height / 2.0;
         let a = 3.0 * s;
         let points = match fold {
-            FoldMark::Open => [(cx - a, cy - a / 2.0), (cx, cy + a / 2.0), (cx + a, cy - a / 2.0)],
-            FoldMark::Closed => [(cx - a / 2.0, cy - a), (cx + a / 2.0, cy), (cx - a / 2.0, cy + a)],
+            FoldMark::Open => [
+                (cx - a, cy - a / 2.0),
+                (cx, cy + a / 2.0),
+                (cx + a, cy - a / 2.0),
+            ],
+            FoldMark::Closed => [
+                (cx - a / 2.0, cy - a),
+                (cx + a / 2.0, cy),
+                (cx - a / 2.0, cy + a),
+            ],
         };
         commands.push(poly(&points, stroked(CHEVRON_INK, 1.5 * s), false));
     }
@@ -600,7 +686,7 @@ pub fn change_list(
 /// whatever the mark count.
 #[must_use]
 pub fn overview_ruler(
-    marks: &[(usize, usize, Lane, &'static str)],
+    marks: &[RulerMark],
     total_rows: usize,
     window: Option<(usize, usize)>,
     width: f32,
@@ -613,16 +699,19 @@ pub fn overview_ruler(
     let per_row = height / total_rows as f32;
     if let Some((top, shown)) = window {
         let y = top as f32 * per_row;
-        let h = (shown as f32 * per_row).max(4.0).min(height - y.min(height));
+        let h = (shown as f32 * per_row)
+            .max(4.0)
+            .min(height - y.min(height));
         commands.push(rect(0.0, y, width, h, filled("layer-hover")));
     }
     let lane_w = width / 3.0;
-    // Bucket: (lane, pixel row) -> token of the first mark there; runs of
-    // the same token on consecutive pixel rows merge into one rect.
+    // Bucket: (lane, pixel row) -> the first mark's ink and shape there;
+    // runs of the same pair on consecutive pixel rows merge into one shape.
     let rows = height.ceil() as usize + 1;
-    let mut grid: [Vec<Option<&'static str>>; 3] =
+    let mut grid: [Vec<Option<(&'static str, Tick)>>; 3] =
         [vec![None; rows], vec![None; rows], vec![None; rows]];
-    for &(first, last, lane, token) in marks {
+    for m in marks {
+        let (first, last, lane) = (m.first, m.last, m.lane);
         let k = match lane {
             Lane::Left => 0,
             Lane::Centre => 1,
@@ -634,9 +723,11 @@ pub fn overview_ruler(
             // Diagnostics: the most severe wins (error over warning over
             // info); elsewhere the first mark stays.
             match cell {
-                Some(t) if k == 2 && *t != ERROR_INK && token == ERROR_INK => *cell = Some(token),
+                Some((t, _)) if k == 2 && *t != ERROR_INK && m.ink == ERROR_INK => {
+                    *cell = Some((m.ink, m.tick));
+                }
                 Some(_) => {}
-                None => *cell = Some(token),
+                None => *cell = Some((m.ink, m.tick)),
             }
         }
     }
@@ -644,16 +735,35 @@ pub fn overview_ruler(
         let x = k as f32 * lane_w;
         let mut y = 0;
         while y < lane.len() {
-            let Some(token) = lane[y] else {
+            let Some((token, tick)) = lane[y] else {
                 y += 1;
                 continue;
             };
             let start = y;
-            while y < lane.len() && lane[y] == Some(token) {
+            while y < lane.len() && lane[y] == Some((token, tick)) {
                 y += 1;
             }
-            let h = (y - start) as f32;
-            commands.push(rect(x + 1.0, start as f32, lane_w - 2.0, h.min(height - start as f32), filled(token)));
+            let top = start as f32;
+            let h = ((y - start) as f32).min(height - top);
+            let w = lane_w - 1.0;
+            commands.push(match tick {
+                Tick::Full => rect(x + 0.5, top, w, h, filled(token)),
+                Tick::Half => rect(x + 0.5, top, (w / 2.0).max(1.0), h, filled(token)),
+                Tick::Wedge => {
+                    // Point at the text (left); as tall as the lane is
+                    // wide, so it reads as a wedge on a one-row mark.
+                    let h = h.max(w + 2.0);
+                    poly(
+                        &[
+                            (x + 0.5, top + h / 2.0),
+                            (x + 0.5 + w, top),
+                            (x + 0.5 + w, top + h),
+                        ],
+                        filled(token),
+                        true,
+                    )
+                }
+            });
             if commands.len() >= crate::draw::MAX_DRAW_COMMANDS - 1 {
                 break;
             }
@@ -665,20 +775,25 @@ pub fn overview_ruler(
 
 #[cfg(test)]
 mod tests {
-    use super::{Decorations, GutterMark, Lane, Layer, RangeKind, change_list, overview_ruler};
+    use super::{
+        Decorations, GutterMark, Lane, Layer, RangeKind, RulerMark, Tick, change_list,
+        overview_ruler,
+    };
     use crate::edit::{EditCommand, EditorConfig, EditorState};
     use crate::tree::MarkShape;
 
     #[test]
     fn every_kind_is_its_own_shape() {
-        let shapes = |k: RangeKind| -> Vec<MarkShape> {
-            k.marks(0..5).iter().map(|m| m.shape).collect()
-        };
+        let shapes =
+            |k: RangeKind| -> Vec<MarkShape> { k.marks(0..5).iter().map(|m| m.shape).collect() };
         assert_eq!(shapes(RangeKind::Error), vec![MarkShape::Squiggle]);
         assert_eq!(shapes(RangeKind::Warning), vec![MarkShape::Dashed]);
         assert_eq!(shapes(RangeKind::Info), vec![MarkShape::Dotted]);
         assert_eq!(shapes(RangeKind::BracketPair), vec![MarkShape::Frame]);
-        assert_eq!(shapes(RangeKind::FindCurrent), vec![MarkShape::Band, MarkShape::Frame]);
+        assert_eq!(
+            shapes(RangeKind::FindCurrent),
+            vec![MarkShape::Band, MarkShape::Frame]
+        );
         assert_eq!(RangeKind::Hint.marks(0..10)[0].range(), 0..3);
     }
 
@@ -687,16 +802,34 @@ mod tests {
         let mut d = Decorations::default();
         d.set(
             "find",
-            Layer::new(vec![(10..13, RangeKind::FindMatch), (40..43, RangeKind::FindMatch)], vec![]),
+            Layer::new(
+                vec![
+                    (10..13, RangeKind::FindMatch),
+                    (40..43, RangeKind::FindMatch),
+                ],
+                vec![],
+            ),
         );
         d.set(
             "lsp",
-            Layer::new(vec![(0..30, RangeKind::Error)], vec![(2, GutterMark::Error)]),
+            Layer::new(
+                vec![(0..30, RangeKind::Error)],
+                vec![(2, GutterMark::Error)],
+            ),
         );
         let got: Vec<_> = d.ranges_in(12..20).collect();
-        assert_eq!(got, vec![(10..13, RangeKind::FindMatch), (0..30, RangeKind::Error)]);
+        assert_eq!(
+            got,
+            vec![(10..13, RangeKind::FindMatch), (0..30, RangeKind::Error)]
+        );
         let mut s = EditorState::new(&"x\n".repeat(30), EditorConfig::default());
-        s.apply(EditCommand::PlaceCaret { at: 0, extend: false }, 0);
+        s.apply(
+            EditCommand::PlaceCaret {
+                at: 0,
+                extend: false,
+            },
+            0,
+        );
         s.apply(EditCommand::Insert("ab\n".into()), 0);
         d.edited(&s.take_records());
         assert_eq!(d.layer("find").expect("find").ranges()[0].0, 13..16);
@@ -706,10 +839,42 @@ mod tests {
     #[test]
     fn the_ruler_buckets_a_huge_mark_count_under_budget() {
         let marks: Vec<_> = (0..100_000)
-            .map(|i| (i, i, Lane::Centre, "border-strong"))
+            .map(|i| RulerMark {
+                first: i,
+                last: i,
+                lane: Lane::Centre,
+                ink: "border-strong",
+                tick: Tick::Half,
+            })
             .collect();
         let list = overview_ruler(&marks, 100_000, Some((10, 40)), 12.0, 500.0);
         assert!(list.len() < 600, "{}", list.len());
+    }
+
+    #[test]
+    fn kinds_that_share_a_ruler_lane_differ_by_shape() {
+        let one = |mark: GutterMark| {
+            let marks = [RulerMark {
+                first: 50,
+                last: 50,
+                lane: mark.lane().expect("on the ruler"),
+                ink: "text.primary",
+                tick: mark.tick(),
+            }];
+            overview_ruler(&marks, 100, None, 12.0, 200.0)
+                .commands()
+                .to_vec()
+        };
+        // The same ink, so only the shape tells them apart.
+        let (added, modified, deleted) = (
+            one(GutterMark::Added),
+            one(GutterMark::Modified),
+            one(GutterMark::DeletedAbove),
+        );
+        assert_ne!(added, modified);
+        assert_ne!(added, deleted);
+        assert_ne!(modified, deleted);
+        assert_ne!(one(GutterMark::Error), one(GutterMark::Warning));
     }
 
     #[test]

@@ -22,7 +22,10 @@ impl EditorState {
             let word = motion::word_at(&self.buffer, p.head);
             (!word.is_empty()).then(|| (self.buffer.slice(word).into_owned(), true))
         } else {
-            Some((self.buffer.slice(p.range()).into_owned(), self.match_whole_word))
+            Some((
+                self.buffer.slice(p.range()).into_owned(),
+                self.match_whole_word,
+            ))
         }
     }
 
@@ -121,7 +124,10 @@ impl EditorState {
             .iter()
             .position(|r| r.start <= p.head && p.head <= r.end)
             .unwrap_or(0);
-        let items = found.iter().map(|r| Selection::new(r.start, r.end)).collect();
+        let items = found
+            .iter()
+            .map(|r| Selection::new(r.start, r.end))
+            .collect();
         self.selections = Selections::from_vec(items, primary);
         self.match_whole_word = whole;
         self.moved()
@@ -162,8 +168,12 @@ impl EditorState {
         });
         match hit {
             Some(s) if self.selections.len() > 1 => {
-                let items: Vec<Selection> =
-                    self.selections.iter().copied().filter(|x| *x != s).collect();
+                let items: Vec<Selection> = self
+                    .selections
+                    .iter()
+                    .copied()
+                    .filter(|x| *x != s)
+                    .collect();
                 let primary = items.len() - 1;
                 self.selections = Selections::from_vec(items, primary);
             }
@@ -326,11 +336,21 @@ mod tests {
     #[test]
     fn ctrl_d_selects_the_word_then_adds_whole_word_matches_with_wrap() {
         let mut s = state("foo bar foo foobar foo");
-        s.apply(C::PlaceCaret { at: 9, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 9,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::AddNextMatch, 0);
         assert_eq!(ranges(&s), vec![8..11]);
         s.apply(C::AddNextMatch, 0);
-        assert_eq!(ranges(&s), vec![8..11, 19..22], "foobar is not a whole word");
+        assert_eq!(
+            ranges(&s),
+            vec![8..11, 19..22],
+            "foobar is not a whole word"
+        );
         s.apply(C::AddNextMatch, 0);
         assert_eq!(ranges(&s), vec![0..3, 8..11, 19..22], "wraps to the start");
         assert_eq!(s.selections().primary().range(), 0..3);
@@ -346,7 +366,12 @@ mod tests {
     #[test]
     fn skip_moves_the_primary_and_select_all_takes_every_match() {
         let mut s = state("ab ab ab ab");
-        s.apply(C::Select { ranges: vec![0..2] }, 0);
+        s.apply(
+            C::Select {
+                ranges: std::iter::once(0..2).collect(),
+            },
+            0,
+        );
         s.apply(C::AddNextMatch, 0);
         s.apply(C::SkipToNextMatch, 0);
         assert_eq!(ranges(&s), vec![0..2, 6..8]);
@@ -357,7 +382,13 @@ mod tests {
     #[test]
     fn carets_add_above_and_below_and_ctrl_click_toggles() {
         let mut s = state("abcdef\nab\nabcdef\nabcdef");
-        s.apply(C::PlaceCaret { at: 7 + 3 + 4, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 7 + 3 + 4,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::AddCaretVertical { down: true }, 0);
         s.apply(C::AddCaretVertical { down: false }, 0);
         let heads: Vec<usize> = s.selections().iter().map(|x| x.head).collect();
@@ -386,7 +417,12 @@ mod tests {
     #[test]
     fn paste_of_as_many_lines_as_carets_puts_one_at_each() {
         let mut s = state("a\nb\nc");
-        s.apply(C::Select { ranges: vec![0..1, 2..3, 4..5] }, 0);
+        s.apply(
+            C::Select {
+                ranges: vec![0..1, 2..3, 4..5],
+            },
+            0,
+        );
         let copied = s.apply(C::Copy, 0).clipboard.expect("copy");
         assert_eq!(copied, "a\nb\nc");
         s.apply(C::Paste("x\ny\nz".into()), 0);
@@ -396,12 +432,24 @@ mod tests {
     #[test]
     fn the_bracket_jump_goes_to_the_partner_and_back() {
         let mut s = state("f(a, [b]) {}");
-        s.apply(C::PlaceCaret { at: 1, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 1,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::JumpToBracket, 0);
         assert_eq!(s.selections().primary().head, 8);
         s.apply(C::JumpToBracket, 0);
         assert_eq!(s.selections().primary().head, 1);
-        s.apply(C::PlaceCaret { at: 3, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 3,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::JumpToBracket, 0);
         assert_eq!(s.selections().primary().head, 8, "inside: to the closer");
     }

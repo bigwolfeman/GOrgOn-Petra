@@ -1535,7 +1535,12 @@ fn text_marks(marks: &[crate::tree::TextMark], painted: &str) -> Vec<TextMarkPai
         .filter_map(|mark| {
             let start = floor(mark.start);
             let end = floor(mark.end.max(mark.start));
-            let caret = mark.shape == crate::tree::MarkShape::Caret;
+            // A caret and a guide stand at one edge: an empty range is
+            // their whole shape.
+            let caret = matches!(
+                mark.shape,
+                crate::tree::MarkShape::Caret | crate::tree::MarkShape::Guide
+            );
             (caret || end > start).then(|| TextMarkPaint {
                 range: if caret { start..start } else { start..end },
                 shape: mark.shape,
