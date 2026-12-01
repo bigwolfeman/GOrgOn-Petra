@@ -893,6 +893,12 @@ pub struct Host<A: App> {
     /// The node still holds focus, so the first key goes there and shows
     /// the figure on that pass. After the first input, the press rule
     /// ([`Self::focus_visible`]) decides as before.
+    ///
+    /// A focus move nobody chose by key clears it again
+    /// ([`Self::unchosen_focus_move`]): the vanished-focus successor (the
+    /// focused node left the frame) or an [`App::focus_request`] landing,
+    /// while the last input was a press or nothing. That focus too is where
+    /// the next key lands, not a choice, so it stays quiet until a key.
     keyed: bool,
     /// Tessellated picture of the last full paint, without the caret. A hop
     /// replays these meshes instead of walking every placement; eframe
@@ -2351,7 +2357,7 @@ impl<A: App> Host<A> {
                 .iter()
                 .any(|p| p.semantics.focused && !p.is_visible())
             {
-                self.focus = self.focus.update(&frame.placements, &scopes);
+                self.reconcile_focus(&frame.placements, &scopes);
                 if self.publish_focus() {
                     frame =
                         self.petrify_frame(tree, viewport, snapshot.as_ref(), reuse, &mut profile);
@@ -2445,7 +2451,7 @@ impl<A: App> Host<A> {
         // rule when it is gone. Doing it here rather than at the top of the
         // next pass is what keeps an event arriving between two frames
         // aimed at a node that still exists.
-        self.focus = self.focus.update(&frame.placements, &scopes);
+        self.reconcile_focus(&frame.placements, &scopes);
         // A `step_focus` that deferred its move (the target was not visible
         // yet, only scrolled toward) tries again here, now that `order` is
         // built from the frame the scroll actually reached. A target the
@@ -3856,9 +3862,36 @@ impl<A: App> Host<A> {
         }
         if self.focus.focus(&id).is_ok() {
             self.pending_app_focus = None;
+            self.unchosen_focus_move();
             return true;
         }
         false
+    }
+
+    /// Focus moved without the operator choosing the target: the
+    /// vanished-focus successor or an application's request. When the last
+    /// input was a key, the move follows that key and the figure shows; when
+    /// it was a press, or there was none, the figure waits for the next key
+    /// ([`Self::keyed`]).
+    fn unchosen_focus_move(&mut self) {
+        if !self.focus_visible {
+            self.keyed = false;
+        }
+    }
+
+    /// [`FocusTree::update`] against `placements`, noting a move the
+    /// vanished-focus rule made ([`Self::unchosen_focus_move`]). A focused
+    /// node that is still placed is carried forward unchanged.
+    fn reconcile_focus(
+        &mut self,
+        placements: &[gorgon_petra::frame::Placement],
+        scopes: &BTreeMap<String, InputPolicy>,
+    ) {
+        let before = self.focus.current().map(str::to_owned);
+        self.focus = self.focus.update(placements, scopes);
+        if before.is_some() && self.focus.current() != before.as_deref() {
+            self.unchosen_focus_move();
+        }
     }
 
     /// Answer the pending [`App::scroll_request`] against the frame on
@@ -7487,6 +7520,110 @@ mod tests {
         settle(&ctx, &mut host, 4);
         assert_eq!(host.state().focused.as_deref(), Some("/root/filter"));
         assert_eq!(host.report().expect("a report").focus_rings, 1);
+    }
+
+    /// Two buttons; the first can leave the tree, and the app can ask for
+    /// focus by key.
+    struct Pair {
+        first: bool,
+        request: Option<gorgon_petra::frame::FocusTarget>,
+    }
+
+    impl RowSource for Pair {
+        fn rows(&mut self, _source: &str, _range: Range<usize>) -> Vec<std::sync::Arc<ViewNode>> {
+            Vec::new()
+        }
+    }
+
+    impl App for Pair {
+        fn view(&mut self) -> ViewNode {
+            let mut root = ViewNode::new(NodeKind::Stack, "root");
+            if self.first {
+                root = root.child(button("a", "A"));
+            }
+            root.child(button("b", "B")).child(button("c", "C"))
+        }
+
+        fn handle(&mut self, _: &InputEvent, _: &Route, _: Option<&PetrifiedFrame>) {}
+
+        fn take_changes(&mut self) -> ChangeSet {
+            ChangeSet::All
+        }
+
+        fn focus_request(&mut self) -> Option<gorgon_petra::frame::FocusTarget> {
+            self.request.take()
+        }
+    }
+
+    /// Focus nobody chose by key draws no figure: after a press, the
+    /// vanished-focus successor and an application's request both land
+    /// quietly, and the next key shows the figure where focus is. After a
+    /// key, the successor shows it at once, because the move follows that
+    /// key.
+    #[test]
+    fn an_unchosen_focus_move_after_a_press_stays_quiet_until_a_key() {
+        let rings = |host: &Host<Pair>| host.report().expect("a report").focus_rings;
+        let settle_pair = |ctx: &Context, host: &mut Host<Pair>| {
+            for _ in 0..6 {
+                if !step(ctx, host, RawInput::default()).is_zero() {
+                    return;
+                }
+            }
+        };
+        let (ctx, mut host) = construct(Pair {
+            first: true,
+            request: None,
+        });
+        settle_pair(&ctx, &mut host);
+        step(&ctx, &mut host, key_press(Key::F20, Modifiers::NONE));
+        settle_pair(&ctx, &mut host);
+        assert_eq!(host.state().focused.as_deref(), Some("/root/a"));
+        assert_eq!(rings(&host), 1, "a key shows the figure");
+
+        // A press on empty ground: the last input is a press.
+        step(&ctx, &mut host, press_at(egui::pos2(900.0, 900.0)));
+        settle_pair(&ctx, &mut host);
+        host.app_mut().first = false;
+        settle_pair(&ctx, &mut host);
+        assert_eq!(
+            host.state().focused.as_deref(),
+            Some("/root/b"),
+            "the successor holds focus"
+        );
+        assert_eq!(rings(&host), 0, "nobody chose the successor");
+        step(&ctx, &mut host, key_press(Key::F20, Modifiers::NONE));
+        settle_pair(&ctx, &mut host);
+        assert_eq!(rings(&host), 1, "the next key shows it");
+
+        // An application's request after a press is quiet too.
+        step(&ctx, &mut host, press_at(egui::pos2(900.0, 900.0)));
+        settle_pair(&ctx, &mut host);
+        host.app_mut().request = Some(gorgon_petra::frame::FocusTarget::Key("c".into()));
+        settle_pair(&ctx, &mut host);
+        assert_eq!(host.state().focused.as_deref(), Some("/root/c"));
+        assert_eq!(rings(&host), 0, "nobody chose the requested focus");
+
+        // After a key, the successor follows that key and shows the figure.
+        step(&ctx, &mut host, key_press(Key::F20, Modifiers::NONE));
+        settle_pair(&ctx, &mut host);
+        host.app_mut().first = true;
+        settle_pair(&ctx, &mut host);
+        host.app_mut().request = Some(gorgon_petra::frame::FocusTarget::Key("a".into()));
+        settle_pair(&ctx, &mut host);
+        assert_eq!(host.state().focused.as_deref(), Some("/root/a"));
+        assert_eq!(
+            rings(&host),
+            1,
+            "a request that follows a key shows the figure"
+        );
+        host.app_mut().first = false;
+        settle_pair(&ctx, &mut host);
+        assert_eq!(host.state().focused.as_deref(), Some("/root/b"));
+        assert_eq!(
+            rings(&host),
+            1,
+            "a successor that follows a key shows the figure"
+        );
     }
 
     fn settle(ctx: &Context, host: &mut Host<Demo>, bound: usize) -> usize {
