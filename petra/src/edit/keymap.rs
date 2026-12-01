@@ -27,6 +27,10 @@ pub enum KeyAction {
     Copy,
     /// Cut.
     Cut,
+    /// Paste: the clipboard is the host's to read, so the host asks for it
+    /// and answers with a paste of the text (the same paste the platform's
+    /// own shortcut delivers).
+    Paste,
     /// Leave the editor's raw keys (Escape with one caret and no bar open
     /// is still the editor's; the host decides).
     Escape,
@@ -168,6 +172,7 @@ impl Keymap {
         map.bind(KeyCode::Char('h'), CTRL, KeyAction::Replace);
         map.bind(KeyCode::Char('c'), CTRL, KeyAction::Copy);
         map.bind(KeyCode::Char('x'), CTRL, KeyAction::Cut);
+        map.bind(KeyCode::Char('v'), CTRL, KeyAction::Paste);
         map.bind(KeyCode::Escape, NONE, KeyAction::Escape);
         map
     }

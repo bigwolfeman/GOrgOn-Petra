@@ -183,6 +183,63 @@ impl fmt::Display for Chord {
     }
 }
 
+/// The words a person reads for each modifier, in the canonical order.
+const MODIFIER_WORDS: [(&str, fn(Modifiers) -> bool); 4] = [
+    ("Ctrl", |m| m.ctrl),
+    ("Shift", |m| m.shift),
+    ("Alt", |m| m.alt),
+    ("Meta", |m| m.meta),
+];
+
+impl Chord {
+    /// The words a person reads for this chord, modifiers first in the
+    /// canonical order, then the key: `["Ctrl", "Shift", "Z"]`.
+    ///
+    /// This is the display form, and only that. [`fmt::Display`] stays the
+    /// parse form a configuration file writes (`ctrl-shift-z`); a menu, a
+    /// palette row, a key cap or a tooltip shows these words instead, as the
+    /// reference editors do. A one-character key is upper case, a function
+    /// key is `F10`, and a named key reads as a person names it (`Enter`,
+    /// `Escape`, `PgUp`).
+    #[must_use]
+    pub fn display_words(&self) -> Vec<String> {
+        let mut words: Vec<String> = MODIFIER_WORDS
+            .into_iter()
+            .filter(|(_, held)| held(self.modifiers))
+            .map(|(word, _)| word.to_owned())
+            .collect();
+        words.push(match self.key {
+            KeyCode::Char(c) => c.to_uppercase().collect(),
+            KeyCode::Function(n) => format!("F{n}"),
+            KeyCode::Escape => "Escape".to_owned(),
+            KeyCode::PageUp => "PgUp".to_owned(),
+            KeyCode::PageDown => "PgDn".to_owned(),
+            named => named_key_text(named)
+                .expect("every named key has text")
+                .to_owned(),
+        });
+        words
+    }
+
+    /// [`Self::display_words`] joined with `+`: `Ctrl+Shift+Z`, `Alt+F`,
+    /// `F10`. The one chord text every surface shows.
+    #[must_use]
+    pub fn display_label(&self) -> String {
+        self.display_words().join("+")
+    }
+
+    /// A sequence of chords as a person reads it: each
+    /// [`Self::display_label`], joined by a space (`Ctrl+K Ctrl+S`).
+    #[must_use]
+    pub fn display_sequence(chords: &[Chord]) -> String {
+        chords
+            .iter()
+            .map(Chord::display_label)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
 impl FromStr for Chord {
     type Err = ChordParseError;
 
@@ -244,6 +301,32 @@ impl<'de> Deserialize<'de> for Chord {
 
 #[cfg(test)]
 mod tests {
+    /// The display form is title-case words joined by `+`, whatever the
+    /// parse form says.
+    #[test]
+    fn the_display_label_reads_as_the_reference_editors_write_it() {
+        let label = |text: &str| {
+            text.parse::<super::Chord>()
+                .expect("parses")
+                .display_label()
+        };
+        assert_eq!(label("ctrl-z"), "Ctrl+Z");
+        assert_eq!(label("ctrl-shift-z"), "Ctrl+Shift+Z");
+        assert_eq!(label("alt-f"), "Alt+F");
+        assert_eq!(label("alt-Enter"), "Alt+Enter");
+        assert_eq!(label("shift-esc"), "Shift+Escape");
+        assert_eq!(label("f10"), "F10");
+        assert_eq!(label("shift-alt-Up"), "Shift+Alt+Up");
+        assert_eq!(label("ctrl-PageDown"), "Ctrl+PgDn");
+        assert_eq!(label("ctrl-/"), "Ctrl+/");
+        assert_eq!(label("meta-Tab"), "Meta+Tab");
+        let chords: Vec<super::Chord> = ["ctrl-k", "ctrl-s"]
+            .iter()
+            .map(|t| t.parse().expect("parses"))
+            .collect();
+        assert_eq!(super::Chord::display_sequence(&chords), "Ctrl+K Ctrl+S");
+    }
+
     use super::*;
 
     fn ctrl() -> Modifiers {

@@ -327,7 +327,7 @@ pub fn inject_action<A: App>(
         }
         Action::Focus => {
             let id = resolve_focus_id(host.frame(), target, Interaction::Focus)?;
-            host.focus_mut().focus(&id)?;
+            host.operator_focus(&id)?;
         }
     }
     Ok(())

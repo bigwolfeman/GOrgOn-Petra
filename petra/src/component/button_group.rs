@@ -4,10 +4,11 @@
 //! [`super::button`] stay. Callers pass `button()` / `primary_button()` /
 //! etc. as children; this file does not grow a button vocabulary of its
 //! own. It does re-seat each child's [`crate::tree::FocusFigure`] to
-//! [`crate::tree::FocusFigure::BarUnder`]: a lone button wears
+//! [`crate::tree::FocusFigure::Border`]: a lone button wears
 //! [`crate::tree::FocusFigure::Sides`], and those bars paint in the gap
-//! (spaced) or the seam (flush). The under bar sits below the row, which
-//! both forms have room for. The flush constructor also rewrites corners.
+//! (spaced) or the seam (flush). The border stays inside the button, so it
+//! marks the whole button and never its neighbour. The flush constructor
+//! also rewrites corners.
 //!
 //! # Anatomy
 //!
@@ -48,14 +49,14 @@ use crate::tree::{FocusFigure, Key, ViewNode};
 /// `children` are `button()` / `primary_button()` / etc. nodes. This
 /// constructor does not take a variant argument. No role of its own: the
 /// buttons carry chrome, role, and label; this node is the row. Each
-/// child's focus figure is re-seated to [`FocusFigure::BarUnder`] (see
-/// [`seat_bar_under`]).
+/// child's focus figure is re-seated to [`FocusFigure::Border`] (see
+/// [`seat_border`]).
 ///
 /// No fill, no shadow, no four-sided border. Gap is [`SPACING_02`]. See
 /// [`button_group_flush`] for the zero-gap, squared-seam form.
 #[must_use]
 pub fn button_group(key: impl Into<Key>, mut children: Vec<ViewNode>) -> ViewNode {
-    seat_bar_under(&mut children);
+    seat_border(&mut children);
     let mut node = stack(key, Axis::Horizontal, Some(SPACING_02), children);
     node.props.align = Some(Align::Center);
     node
@@ -77,7 +78,7 @@ pub fn button_group(key: impl Into<Key>, mut children: Vec<ViewNode>) -> ViewNod
 /// for every shipped button that is `CornerRole::Tiled`'s `shape.corner-none`,
 /// so the visible change is the two free ends gaining `Grouping`'s radius
 /// and the gap between children going to zero. Focus figure is then
-/// re-seated to [`FocusFigure::BarUnder`] (see [`seat_bar_under`]): `Sides`
+/// re-seated to [`FocusFigure::Border`] (see [`seat_border`]): `Sides`
 /// would paint in the seam.
 #[must_use]
 pub fn button_group_flush(
@@ -95,23 +96,28 @@ pub fn button_group_flush(
         let corners = corners_for(CornerRole::Grouping, height, joined);
         bind_corners(&mut child.props.tokens, corners);
     }
-    seat_bar_under(&mut children);
+    seat_border(&mut children);
     let mut node = stack(key, Axis::Horizontal, None, children);
     node.props.align = Some(Align::Center);
     node
 }
 
-/// Re-seat every child's focus figure to [`FocusFigure::BarUnder`].
+/// Re-seat every child's focus figure to [`FocusFigure::Border`].
 ///
 /// A lone `button()` wears [`FocusFigure::Sides`]. In a group those bars
-/// paint in the gap between neighbours, and in a flush group they paint
-/// in the seam. The under bar sits below the row, which both forms have
-/// room for. Same pattern as
+/// paint in the gap between neighbours (the `spacing-02` gap is narrower
+/// than a bar and its hug gap on both buttons), and in a flush group they
+/// paint in the seam. The border is contained by construction, so it
+/// marks exactly the focused button. A bar under the row was the figure
+/// here before; it spans a button's label run, not the button, and in a
+/// dialog's answer row it read as a stray underline under part of one
+/// label (orchestrator review, 2026-11-30). The border is also Carbon's
+/// own button focus. Same pattern as
 /// `gorgon_petra_compound::selection_palette`'s `flush_mark`, which
 /// re-seats `toggle_button`'s `Sides` to `BarInside`.
-fn seat_bar_under(children: &mut [ViewNode]) {
+fn seat_border(children: &mut [ViewNode]) {
     for child in children {
-        child.semantics.focus_figure = FocusFigure::BarUnder;
+        child.semantics.focus_figure = FocusFigure::Border;
     }
 }
 
@@ -219,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn button_group_reseats_child_focus_figure_to_bar_under() {
+    fn button_group_reseats_child_focus_figure_to_border() {
         let lone = button("save", "Save");
         assert_eq!(
             lone.semantics.focus_figure,
@@ -230,13 +236,13 @@ mod tests {
         let spaced = button_group("row", vec![button("save", "Save")]);
         assert_eq!(
             spaced.children[0].semantics.focus_figure,
-            FocusFigure::BarUnder
+            FocusFigure::Border
         );
 
         let flush = button_group_flush("row", 40.0, vec![button("save", "Save")]);
         assert_eq!(
             flush.children[0].semantics.focus_figure,
-            FocusFigure::BarUnder
+            FocusFigure::Border
         );
     }
 }
