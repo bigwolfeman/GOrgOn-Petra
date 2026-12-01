@@ -5,7 +5,8 @@
 //! viewport's input. An application that answers `false` to
 //! [`App::close_requested`] gets `ViewportCommand::CancelClose` sent on the
 //! same pass, and one that answers `true` to [`App::close_request`] gets
-//! `ViewportCommand::Close`.
+//! `ViewportCommand::Close`. [`App::paste_request`] sends
+//! `ViewportCommand::RequestPaste` the same way.
 
 use egui::{RawInput, ViewportCommand, ViewportEvent, ViewportId, ViewportInfo};
 use gorgon_petra::frame::PetrifiedFrame;
@@ -24,6 +25,8 @@ struct Guarded {
     asked: usize,
     /// The application wants the window closed on the next pass.
     quit: bool,
+    /// The application wants the clipboard pasted.
+    paste: bool,
 }
 
 impl RowSource for Guarded {
@@ -54,6 +57,10 @@ impl App for Guarded {
 
     fn close_request(&mut self) -> bool {
         std::mem::take(&mut self.quit)
+    }
+
+    fn paste_request(&mut self) -> bool {
+        std::mem::take(&mut self.paste)
     }
 }
 
@@ -128,4 +135,20 @@ fn the_application_closes_its_own_window() {
         !after.contains(&ViewportCommand::Close),
         "taken and cleared"
     );
+}
+
+#[test]
+fn a_paste_request_asks_the_window_for_the_clipboard_once() {
+    let (ctx, mut host) = construct_in(
+        headless(),
+        Guarded::default(),
+        Presenter::new(gorgon_petra::token::dark()),
+    );
+    let quiet = commands(&ctx, &mut host, RawInput::default());
+    assert!(!quiet.contains(&ViewportCommand::RequestPaste));
+    host.app_mut().paste = true;
+    let sent = commands(&ctx, &mut host, RawInput::default());
+    assert!(sent.contains(&ViewportCommand::RequestPaste), "{sent:?}");
+    let after = commands(&ctx, &mut host, RawInput::default());
+    assert!(!after.contains(&ViewportCommand::RequestPaste));
 }

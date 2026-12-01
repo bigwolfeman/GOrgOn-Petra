@@ -37,6 +37,10 @@ pub enum KeyAction {
     Copy,
     /// Cut.
     Cut,
+    /// Paste: the clipboard is the host's to read, so the host asks for it
+    /// and answers with a paste of the text (the same paste the platform's
+    /// own shortcut delivers).
+    Paste,
     /// Leave the editor's raw keys (Escape with one caret and no bar open
     /// is still the editor's; the host decides).
     Escape,
@@ -261,6 +265,7 @@ impl Keymap {
         map.bind(KeyCode::Function(3), SHIFT, KeyAction::FindPrevious);
         map.bind(KeyCode::Char('c'), CTRL, KeyAction::Copy);
         map.bind(KeyCode::Char('x'), CTRL, KeyAction::Cut);
+        map.bind(KeyCode::Char('v'), CTRL, KeyAction::Paste);
         map.bind(KeyCode::Escape, NONE, KeyAction::Escape);
         // Multiple cursors (US7).
         map.bind(
@@ -424,19 +429,15 @@ mod tests {
         let map = Keymap::vs_code();
         let mut count = 0;
         for (first, key, modifiers, action) in map.bindings() {
-            let found = match first {
-                None => map.lookup(key, modifiers),
-                Some((first, held)) => match map.resolve(None, first, held) {
-                    super::Lookup::Prefix(pending) => {
-                        match map.resolve(Some(pending), key, modifiers) {
-                            super::Lookup::Action(action) => Some(action),
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                },
-            };
-            assert_eq!(found, Some(action), "{first:?} {key:?} {modifiers:?}");
+            let pending = first.map(|(k, m)| match map.resolve(None, k, m) {
+                super::Lookup::Prefix(pending) => pending,
+                other => panic!("{k:?} {m:?} starts no chord: {other:?}"),
+            });
+            assert_eq!(
+                map.resolve(pending, key, modifiers),
+                super::Lookup::Action(action),
+                "{first:?} {key:?} {modifiers:?}"
+            );
             count += 1;
         }
         assert!(count > 40, "the VS Code table has its rows: {count}");

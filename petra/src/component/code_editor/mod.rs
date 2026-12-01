@@ -386,7 +386,12 @@ pub fn code_view(
         .interactive(Role::Scroll, name.to_owned(), interactions)
         .child(flush("page", Axis::Vertical, page));
     if raw_claim {
-        view = view.with_raw_claim();
+        // An editor marks its focus with its caret, as every text editor
+        // does. A bar under the scroll would underline its widest line,
+        // a full-width stripe at the foot of the page that marks nothing.
+        view = view
+            .with_raw_claim()
+            .with_focus_figure(crate::tree::FocusFigure::Quiet);
     }
     view
 }
@@ -565,6 +570,17 @@ fn flush(key: impl Into<crate::tree::Key>, axis: Axis, children: Vec<ViewNode>) 
 mod tests {
     use super::{CodeLine, FoldMark, GutterMark, code_line, code_ruler, code_view};
     use crate::tree::{MarkShape, NodeKind, TextCursor, TextMark, ViewNode};
+
+    /// An editing code view shows its caret and no focus figure; a
+    /// read-only one, which has no caret, keeps the default bar.
+    #[test]
+    fn an_editing_code_view_marks_focus_with_its_caret_alone() {
+        use crate::tree::FocusFigure;
+        let editing = code_view("a.rs", 3, "rows".to_owned(), 1.0, None, true);
+        assert_eq!(editing.semantics.focus_figure, FocusFigure::Quiet);
+        let reading = code_view("a.rs", 3, "rows".to_owned(), 1.0, None, false);
+        assert_eq!(reading.semantics.focus_figure, FocusFigure::BarUnder);
+    }
 
     fn find<'a>(node: &'a ViewNode, key: &str) -> Option<&'a ViewNode> {
         if node.key.as_str() == key {

@@ -1452,6 +1452,9 @@ mod tests {
             start + 160.0,
             rail.x + rail.w - handle.w / 2.0
         );
+        // A key first: before the operator's first input no figure shows,
+        // so a first press would seat the figure where it lands, not hop.
+        cam.key(KeyCode::Function(20));
         cam.press("vol/row/rail/handle");
         assert!(
             cam.host_caret_is_moving(),
