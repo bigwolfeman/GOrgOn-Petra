@@ -347,7 +347,7 @@ impl Keymap {
     /// Every binding, single keys and then two-key chords, as
     /// `(first key, key, modifiers, action)`: for a menu or a palette that
     /// shows chords.
-    pub fn bindings(
+    pub fn chord_bindings(
         &self,
     ) -> impl Iterator<Item = (Option<(KeyCode, Modifiers)>, KeyCode, Modifiers, &KeyAction)> {
         let single = self
