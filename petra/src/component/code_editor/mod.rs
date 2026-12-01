@@ -458,25 +458,26 @@ pub fn code_view_with_lanes(
 
 /// The sticky strip: `rows` (header rows from [`code_line`], outermost
 /// first, each `pitch` tall) at the top of the view, with a hairline under
-/// them. The last row slides `push` up (`0` to `pitch`) under the row above
-/// it, as its scope's last line scrolls past. A lone row has no row to slide
-/// under, and Petra has no way to cut a node's top, so it does not slide.
-/// `None` for no rows.
+/// them. The last row slides `push` up (`0` to `pitch`) as its scope's last
+/// line scrolls past: it stands in a clipped box one row tall and moves up
+/// by `push` inside it ([`Props::clipped`], [`Props::offset`]), so its top
+/// is cut off under the row above, or under the view's top edge when it is
+/// the only row, and the box's last `push` units show the code under the
+/// strip. The hairline moves up with it. The box keeps a whole row's height
+/// so the row is never squeezed. `None` for no rows.
 ///
 /// ```text
-///   ┌ row 0 ──────────────┐  layer 2: rows 0 .. k-1, on top
+///   ┌ row 0 ──────────────┐
 ///   │ row 1               │
-///   ├ row k (pushed up) ──┤  layer 1: the last row, under them
-///   └─────────────────────┘  hairline
+///   ├ slide ──────────────┤  clipped, one row tall; the last row moved up by push
+///   └─────────────────────┘  hairline, moved up by push
 /// ```
 #[must_use]
 pub fn sticky_strip(rows: Vec<ViewNode>, push: f32, pitch: f32) -> Option<ViewNode> {
-    let k = rows.len();
-    if k == 0 || pitch <= 0.0 {
+    if rows.is_empty() || pitch <= 0.0 {
         return None;
     }
-    let push = if k > 1 { push.clamp(0.0, pitch) } else { 0.0 };
-    let height = k as f32 * pitch - push;
+    let push = push.clamp(0.0, pitch);
     let tall = |node: ViewNode, h: f32| {
         node.with_constraints(Constraints {
             horizontal: AxisConstraint::default(),
@@ -487,7 +488,6 @@ pub fn sticky_strip(rows: Vec<ViewNode>, push: f32, pitch: f32) -> Option<ViewNo
             },
         })
     };
-    let gap = |key: &str, h: f32| tall(ViewNode::new(NodeKind::Spacer, key), h.max(0.0));
     let mut rows: Vec<ViewNode> = rows
         .into_iter()
         .map(|mut row| {
@@ -495,24 +495,20 @@ pub fn sticky_strip(rows: Vec<ViewNode>, push: f32, pitch: f32) -> Option<ViewNo
             tall(row, pitch)
         })
         .collect();
-    let last = rows.pop()?;
-    let under = flush(
-        "under",
-        Axis::Vertical,
-        vec![gap("lead", height - pitch), last],
-    );
-    let above = flush("above", Axis::Vertical, rows);
+    let mut last = rows.pop()?;
+    last.props.offset = Some([0.0, -push]);
+    let mut slide = tall(flush("slide", Axis::Vertical, vec![last]), pitch);
+    slide.props.clipped = Some(true);
     let mut rule = tall(ViewNode::new(NodeKind::Stack, "rule"), 1.0);
+    rule.props.offset = Some([0.0, -push]);
     rule.props
         .tokens
         .insert("background".into(), t(STICKY_RULE));
-    let rule = flush("rule-at", Axis::Vertical, vec![gap("lead", height), rule]);
-    let mut strip = tall(
-        ViewNode::new(NodeKind::Overlay, "strip").with_children(vec![under, above, rule]),
-        height + 1.0,
-    );
+    rows.push(slide);
+    rows.push(rule);
+    let mut strip = flush("strip", Axis::Vertical, rows);
     // The strip stops short of the scroll's thumb, by the thumb's own inset
-    // and thickness, so the thumb stays in sight under it.
+    // and thickness, so the thumb stays in sight beside it.
     strip.props.padding = Some(InsetRefs {
         right: Some(t(crate::layout::scroll::THUMB_THICKNESS)),
         ..InsetRefs::default()
@@ -882,10 +878,10 @@ mod tests {
         assert_eq!(ruler.props.opacity, Some(0.0));
     }
 
-    /// The strip is as tall as its rows less the slide, plus the hairline;
-    /// the last row stands under the others, its bottom at the strip's.
+    /// The last row stands in a clipped box `push` shorter than a row,
+    /// moved up by `push`; a lone row slides the same way.
     #[test]
-    fn a_sticky_strip_slides_its_last_row_under_the_others() {
+    fn a_sticky_strip_slides_its_last_row_out_of_a_clipped_box() {
         let row = |n| {
             code_line(CodeLine {
                 number: n,
@@ -896,29 +892,20 @@ mod tests {
         };
         let strip = super::sticky_strip(vec![row(1), row(2), row(3)], 8.0, 20.0).expect("strip");
         assert_eq!(strip.key.as_str(), super::STICKY_KEY);
-        let inner = find(&strip, "strip").expect("strip overlay");
-        assert_eq!(inner.kind, NodeKind::Overlay);
-        assert_eq!(inner.constraints.vertical.max, Some(53.0));
-        let under = find(inner, "under").expect("under");
-        assert_eq!(under.children[0].constraints.vertical.max, Some(32.0));
-        assert_eq!(under.children[1].key.as_str(), "line-3");
-        let above = find(inner, "above").expect("above");
-        assert_eq!(above.children.len(), 2);
-        // The slide never passes a row, and a lone row does not slide.
-        let two = super::sticky_strip(vec![row(1), row(2)], 50.0, 20.0).expect("strip");
-        assert_eq!(
-            find(&two, "strip").expect("strip").constraints.vertical.max,
-            Some(21.0)
-        );
+        let slide = find(&strip, "slide").expect("slide");
+        assert_eq!(slide.props.clipped, Some(true));
+        assert_eq!(slide.constraints.vertical.max, Some(20.0));
+        assert_eq!(slide.children[0].key.as_str(), "line-3");
+        assert_eq!(slide.children[0].props.offset, Some([0.0, -8.0]));
+        let rule = find(&strip, "rule").expect("rule");
+        assert_eq!(rule.props.offset, Some([0.0, -8.0]));
         let lone = super::sticky_strip(vec![row(1)], 8.0, 20.0).expect("strip");
-        assert_eq!(
-            find(&lone, "strip")
-                .expect("strip")
-                .constraints
-                .vertical
-                .max,
-            Some(21.0)
-        );
+        let slide = find(&lone, "slide").expect("slide");
+        assert_eq!(slide.children[0].props.offset, Some([0.0, -8.0]));
+        // The slide never passes a row.
+        let gone = super::sticky_strip(vec![row(1)], 50.0, 20.0).expect("strip");
+        let slide = find(&gone, "slide").expect("slide");
+        assert_eq!(slide.children[0].props.offset, Some([0.0, -20.0]));
         assert!(super::sticky_strip(Vec::new(), 0.0, 20.0).is_none());
     }
 }

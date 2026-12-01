@@ -1397,6 +1397,20 @@ pub struct Props {
     /// zoom from the window zoom a host applies through its display scale.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_scale: Option<f32>,
+    /// Draw this node and everything under it moved by `[dx, dy]` logical
+    /// units from where its parent placed it: SwiftUI's `offset`. Layout is
+    /// untouched, so siblings stand where they would without it. With
+    /// [`Props::clipped`] on an ancestor it slides content out of a box: a
+    /// row moved up by `d` inside a clipped box `d` shorter than the row
+    /// shows the row with its top `d` cut off. A component that is not
+    /// finite is read as `0`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<[f32; 2]>,
+    /// Clip this node and everything under it to the rect its parent placed
+    /// it in: SwiftUI's `clipped`. A child larger than the node, or moved by
+    /// [`Props::offset`], paints only inside it, and is hit only there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clipped: Option<bool>,
     /// Content insets from this node's own edges. Honoured only by container
     /// kinds (`NodeKind::is_container`) — a leaf has no children to inset,
     /// and `padding` on a leaf is a tree-acceptance violation rather than a

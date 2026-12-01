@@ -1125,6 +1125,11 @@ fn pin(slot: Slot, scroll: Option<&ScrollFrame>) -> Slot {
     Slot { rect, ..slot }
 }
 
+/// `v`, or `0` when it is not finite.
+fn finite_or_zero(v: f32) -> f32 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
 fn place_node(
     node: &ViewNode,
     ctx: &mut LayoutCtx<'_>,
@@ -1153,6 +1158,26 @@ fn place_node(
     let slot = reveal_slot(node, ctx.state, path, slot);
     let slot = match node.props.text_scale {
         Some(factor) => slot.text_scaled(factor),
+        None => slot,
+    };
+    // Clip to the placed rect first, then move: a clipped node's own offset
+    // slides its content inside the box it was given, as SwiftUI's
+    // `.offset(...).clipped()` on a parent and child does.
+    let slot = if node.props.clipped == Some(true) {
+        slot.clipped_to(slot.rect)
+    } else {
+        slot
+    };
+    let slot = match node.props.offset {
+        Some([dx, dy]) => {
+            let (dx, dy) = (finite_or_zero(dx), finite_or_zero(dy));
+            slot.with_rect(crate::geom::Rect::new(
+                slot.rect.x + dx,
+                slot.rect.y + dy,
+                slot.rect.w,
+                slot.rect.h,
+            ))
+        }
         None => slot,
     };
 
@@ -1860,6 +1885,89 @@ mod tests {
     use crate::geom::Rect;
     use crate::token::{TokenName, TokenValue};
     use crate::tree::{Interaction, NodeKind, Role, ViewNode};
+
+    /// A row moved up inside a clipped box shorter than it: it stands where
+    /// it was moved, and paints (and is hit) only inside the box, so its
+    /// top is cut off. Its sibling after the box is laid out as if nothing
+    /// moved.
+    #[test]
+    fn an_offset_row_in_a_clipped_box_shows_only_its_bottom() {
+        use crate::frame::placement::PlacementList;
+        use crate::geom::Axis;
+        use crate::testing::Harness;
+        use crate::tree::{AxisConstraint, Constraints, KeyPath, Props};
+        let tall = |h: f32| Constraints {
+            horizontal: AxisConstraint::default(),
+            vertical: AxisConstraint {
+                min: Some(h),
+                max: Some(h),
+                priority: 0,
+            },
+        };
+        let stack = |key: &str, props: Props| {
+            ViewNode::new(NodeKind::Stack, key).with_props(Props {
+                axis: Some(Axis::Vertical),
+                ..props
+            })
+        };
+        let row = ViewNode::new(NodeKind::Spacer, "row")
+            .with_props(Props {
+                offset: Some([0.0, -8.0]),
+                ..Props::default()
+            })
+            .with_constraints(tall(20.0));
+        let boxed = stack(
+            "box",
+            Props {
+                clipped: Some(true),
+                ..Props::default()
+            },
+        )
+        .with_constraints(tall(12.0))
+        .child(row);
+        let after = ViewNode::new(NodeKind::Spacer, "after").with_constraints(tall(5.0));
+        let root = stack("root", Props::default()).child(boxed).child(after);
+        let mut h = Harness::new();
+        let mut sink = PlacementList::new();
+        super::place(
+            &root,
+            &mut h.ctx(),
+            &mut KeyPath::root(),
+            Slot::new(Rect::new(0.0, 0.0, 100.0, 100.0)),
+            &mut sink,
+        );
+        let at = |id: &str| {
+            sink.as_slice()
+                .iter()
+                .find(|p| p.id == id)
+                .unwrap_or_else(|| panic!("{id}"))
+                .clone()
+        };
+        let row = at("/root/box/row");
+        assert_eq!(row.rect.y, -8.0);
+        assert_eq!(row.clip, Rect::new(0.0, 0.0, 100.0, 12.0));
+        assert_eq!(at("/root/after").rect.y, 12.0);
+        // Not finite reads as no move.
+        let mut odd = root.clone();
+        let boxed = std::sync::Arc::make_mut(&mut odd.children[0]);
+        std::sync::Arc::make_mut(&mut boxed.children[0])
+            .props
+            .offset = Some([f32::NAN, 0.0]);
+        let mut sink = PlacementList::new();
+        super::place(
+            &odd,
+            &mut h.ctx(),
+            &mut KeyPath::root(),
+            Slot::new(Rect::new(0.0, 0.0, 100.0, 100.0)),
+            &mut sink,
+        );
+        let row = sink
+            .as_slice()
+            .iter()
+            .find(|p| p.id == "/root/box/row")
+            .expect("row");
+        assert_eq!(row.rect.x, 0.0);
+    }
 
     /// An editor draws each line as a `text` node and puts the caret on the
     /// line that holds it (spec 006): the cursor becomes the same paint
