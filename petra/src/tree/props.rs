@@ -1402,8 +1402,8 @@ pub struct Props {
     /// untouched, so siblings stand where they would without it. With
     /// [`Props::clipped`] on an ancestor it slides content out of a box: a
     /// row moved up by `d` inside a clipped box `d` shorter than the row
-    /// shows the row with its top `d` cut off. A component that is not
-    /// finite is read as `0`.
+    /// shows the row with its top `d` cut off. Validation refuses a
+    /// component that is not finite; layout reads one as `0`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<[f32; 2]>,
     /// Clip this node and everything under it to the rect its parent placed
