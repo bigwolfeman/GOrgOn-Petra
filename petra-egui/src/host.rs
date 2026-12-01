@@ -3451,14 +3451,23 @@ impl<A: App> Host<A> {
                         self.app
                             .handle(&ended.event(), &ended.route(), self.last_frame.as_ref());
                     }
-                    if let Route::Reserved { claimant, .. } = &routing.outcome.route {
+                    if let Route::Reserved { chord, claimant } = &routing.outcome.route {
                         // US-6, the shell's to perform: dismiss what a press
                         // outside would have dismissed, hand focus back to
                         // the shell when the chord escaped a raw claim, and
                         // leave the chord itself undelivered — "the reserved
                         // chord never reaches the raw receiver" is this arm
                         // existing (SC-004, second half).
-                        let escaped = claimant.is_some();
+                        // Only an escape chord leaves the claim. A passing
+                        // chord (a shell command the shell reserved so a raw
+                        // field cannot swallow it) keeps focus where the
+                        // operator pressed it, so the command it runs reads
+                        // the true focus.
+                        let escaped = claimant.is_some()
+                            && self
+                                .pointer
+                                .reserved()
+                                .is_some_and(|reserved| reserved.is_escape(*chord));
                         let dismiss: Vec<String> = self
                             .last_scopes
                             .iter()
@@ -3474,10 +3483,7 @@ impl<A: App> Host<A> {
                             self.app.dismissed(&dismiss);
                         }
                         // Focus outside a raw claim is already the
-                        // shell's, so it stays where the operator put it. A
-                        // shell that reserves its own chords (so a text field
-                        // cannot swallow them) would otherwise lose focus to
-                        // the first control on every chord.
+                        // shell's, so it stays where the operator put it.
                         if escaped && self.return_focus_to_shell() {
                             invalidate = true;
                         }
