@@ -27,7 +27,11 @@ pub struct Change {
 
 /// One applied change, in the coordinates of the moment it applied. Points
 /// are `(line, byte column)`, both 0-based.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+///
+/// Records arrive in apply order (a transaction applies its changes end to
+/// start), so a consumer replaying them in order sees each in the text the
+/// previous one left: the incremental sync a language server expects.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EditRecord {
     /// First changed byte.
     pub start_byte: usize,
@@ -41,6 +45,9 @@ pub struct EditRecord {
     pub old_end_point: (usize, usize),
     /// Point of `new_end_byte`, after the change.
     pub new_end_point: (usize, usize),
+    /// The inserted text, `new_end_byte - start_byte` bytes. Shared, so a
+    /// record stays cheap to clone.
+    pub text: std::sync::Arc<str>,
 }
 
 /// Which way an offset sitting exactly on an insertion goes.
@@ -118,6 +125,7 @@ impl Transaction {
                 start_point,
                 old_end_point,
                 new_end_point: point_after(start_point, &change.text),
+                text: std::sync::Arc::from(change.text.as_str()),
             });
         }
         let mut delta: isize = 0;
@@ -195,6 +203,15 @@ mod tests {
         // Applied from the end: the later change is recorded first.
         assert_eq!(records[0].start_byte, 8);
         assert_eq!(records[1].new_end_point, (1, 1));
+        // Each record carries its inserted text, so replaying the records in
+        // order over the old text yields the new one.
+        assert_eq!(&*records[0].text, "3");
+        assert_eq!(&*records[1].text, "1\n1");
+        let mut replay = String::from("one\ntwo\nthree");
+        for r in &records {
+            replay.replace_range(r.start_byte..r.old_end_byte, &r.text);
+        }
+        assert_eq!(replay, b.to_string());
         inverse.apply(&mut b, &mut records);
         assert_eq!(b.to_string(), "one\ntwo\nthree");
     }
