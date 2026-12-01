@@ -6,7 +6,7 @@
 //!
 //! Components: Breadcrumb, Content switcher, Link, Menu, Menu buttons,
 //! Menubar, Pagination, Tabs, UI shell header, UI shell left panel, UI
-//! shell right panel. 102 constructors (see the `coverage` test at the
+//! shell right panel. 106 constructors (see the `coverage` test at the
 //! bottom, which counts the source rather than trusting this comment).
 
 use serde::Deserialize;
@@ -28,11 +28,12 @@ use crate::component::{
     content_switcher_item_icon_popover_with_size, content_switcher_item_icon_with_size,
     content_switcher_item_low_contrast, content_switcher_lg, content_switcher_low_contrast,
     content_switcher_low_contrast_lg, content_switcher_low_contrast_sm, content_switcher_sm,
-    document_tab, document_tab_bar, document_tab_dirty, link, link_inline, link_with_icon, menu,
-    menu_border, menu_button, menu_button_ghost, menu_button_lg, menu_button_sm,
-    menu_button_tertiary, menu_button_xs, menu_flyout, menu_item, menu_item_divider,
-    menu_item_group, menu_item_radio_group, menu_item_selectable, menu_item_with, menu_lg, menu_sm,
-    menu_submenu, menu_with_icons, menu_xs, menubar, menubar_top, overflow_menu, overflow_menu_lg,
+    document_tab, document_tab_bar, document_tab_bar_with, document_tab_closable,
+    document_tab_dirty, link, link_inline, link_with_icon, menu, menu_border, menu_button,
+    menu_button_ghost, menu_button_lg, menu_button_sm, menu_button_tertiary, menu_button_xs,
+    menu_flyout, menu_item, menu_item_divider, menu_item_group, menu_item_radio_group,
+    menu_item_selectable, menu_item_with, menu_lg, menu_sm, menu_submenu, menu_with_icons, menu_xs,
+    menubar, menubar_menu, menubar_strip, menubar_top, overflow_menu, overflow_menu_lg,
     overflow_menu_sm, overflow_menu_xs, pagination, pagination_items, pagination_items_lg,
     pagination_items_open, pagination_items_sm, pagination_lg, pagination_nav, pagination_nav_lg,
     pagination_nav_open, pagination_nav_sm, pagination_numbers, pagination_numbers_lg,
@@ -324,6 +325,58 @@ struct ComboButtonParams {
 impl ParamShape for ComboButtonParams {
     const LUAU: &'static str =
         "{ key: string, action: string, open: boolean, children: { ViewNode } }";
+}
+
+/// `menubar_menu(key, label, open, reachable, items)`. The items are
+/// `children` on the wire.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MenubarMenuParams {
+    key: Key,
+    label: String,
+    #[serde(default)]
+    open: bool,
+    #[serde(default)]
+    reachable: bool,
+    #[serde(default)]
+    children: Vec<ViewNode>,
+}
+impl ParamShape for MenubarMenuParams {
+    const LUAU: &'static str = "{ key: string, label: string, open: boolean?, \
+         reachable: boolean?, children: { ViewNode }? }";
+}
+
+/// `document_tab_closable(key, label, selected, dirty, show_close)`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentTabClosableParams {
+    key: Key,
+    label: String,
+    #[serde(default)]
+    selected: bool,
+    #[serde(default)]
+    dirty: bool,
+    #[serde(default)]
+    show_close: bool,
+}
+impl ParamShape for DocumentTabClosableParams {
+    const LUAU: &'static str = "{ key: string, label: string, selected: boolean?, \
+         dirty: boolean?, show_close: boolean? }";
+}
+
+/// `document_tab_bar_with(key, tabs, actions)`. The tabs are `children` on
+/// the wire, as `document_tab_bar`'s are.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentTabBarWithParams {
+    key: Key,
+    #[serde(default)]
+    children: Vec<ViewNode>,
+    #[serde(default)]
+    actions: Vec<ViewNode>,
+}
+impl ParamShape for DocumentTabBarWithParams {
+    const LUAU: &'static str = "{ key: string, children: { ViewNode }?, actions: { ViewNode }? }";
 }
 
 /// `menubar(key, label, edge, items)`. `Edge` already derives `Deserialize`
@@ -716,6 +769,16 @@ pub const ENTRIES: &[Entry] = &[
     row!("menubar_top", KeyLabelChildren, |p| menubar_top(
         p.key, p.label, p.children
     )),
+    row!("menubar_strip", KeyLabelChildren, |p| menubar_strip(
+        p.key, p.label, p.children
+    )),
+    row!("menubar_menu", MenubarMenuParams, |p| menubar_menu(
+        p.key,
+        p.label,
+        p.open,
+        p.reachable,
+        p.children
+    )),
     row!("pagination", PaginationParams, |p| pagination(
         p.key,
         p.page,
@@ -827,6 +890,12 @@ pub const ENTRIES: &[Entry] = &[
     )),
     row!("document_tab_dirty", KeyLabelSelected, |p| {
         document_tab_dirty(p.key, p.label, p.selected)
+    }),
+    row!("document_tab_closable", DocumentTabClosableParams, |p| {
+        document_tab_closable(p.key, p.label, p.selected, p.dirty, p.show_close)
+    }),
+    row!("document_tab_bar_with", DocumentTabBarWithParams, |p| {
+        document_tab_bar_with(p.key, p.children, p.actions)
     }),
     row!("chrome_icon_tab", TabWithIconParams, |p| chrome_icon_tab(
         p.key,
@@ -1206,6 +1275,10 @@ mod tests {
                 "key": "k", "label": "l", "edge": "bottom", "children": []
             }),
             "menubar_top" => json!({ "key": "k", "label": "l-menubar", "children": [] }),
+            "menubar_strip" => json!({ "key": "k-mbs", "label": "l-mbs", "children": [] }),
+            "menubar_menu" => {
+                json!({ "key": "k-mbm", "label": "l-mbm", "open": true, "reachable": true, "children": [] })
+            }
             "pagination" => json!({ "key": "k", "page": 1, "page_count": 4 }),
             "pagination_sm" => json!({ "key": "k-pg-sm", "page": 1, "page_count": 4 }),
             "pagination_lg" => json!({ "key": "k-pg-lg", "page": 1, "page_count": 4 }),
@@ -1270,6 +1343,14 @@ mod tests {
             "document_tab_dirty" => {
                 json!({ "key": "k-doc-d", "label": "l-doc-d", "selected": false })
             }
+            "document_tab_closable" => json!({
+                "key": "k-doc-c", "label": "l-doc-c", "selected": true, "dirty": true,
+                "show_close": true
+            }),
+            "document_tab_bar_with" => json!({
+                "key": "k-doc-bw", "children": [],
+                "actions": [{ "kind": "stack", "key": "a1" }]
+            }),
             "chrome_icon_tab" => json!({
                 "key": "k-cit", "label": "l-cit", "selected": true, "mark": "document"
             }),

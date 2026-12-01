@@ -443,6 +443,41 @@ pub trait App: RowSource {
         None
     }
 
+    /// The window was asked to close: its close button, the window manager,
+    /// or a quit shortcut the platform owns. Answer `false` to keep the
+    /// window open; the host then cancels the close
+    /// (`egui::ViewportCommand::CancelClose`) on the same pass, and the
+    /// application asks its own question (unsaved work, say) and closes
+    /// later through [`App::close_request`].
+    ///
+    /// Asked on the pass whose input carries the request, after that input
+    /// is delivered. The default lets every close through.
+    fn close_requested(&mut self) -> bool {
+        true
+    }
+
+    /// Whether the application asks for its window to close now, taken and
+    /// cleared: an Exit command, or the answer to the question
+    /// [`App::close_requested`] held the window open for. Asked once per
+    /// pass after input; `true` sends `egui::ViewportCommand::Close`, which
+    /// raises a close request the application then lets through.
+    ///
+    /// The default asks for nothing.
+    fn close_request(&mut self) -> bool {
+        false
+    }
+
+    /// Whether the application wants the system clipboard pasted now. On
+    /// `true` the host asks the window for it
+    /// (`egui::ViewportCommand::RequestPaste`), and the text arrives on a
+    /// later pass as [`InputEvent::Paste`], routed to the focused node, the
+    /// same paste the platform's own shortcut delivers. A menu's Paste row
+    /// needs this: the clipboard is the window's to read. Asked once per
+    /// pass; the default never asks.
+    fn paste_request(&mut self) -> bool {
+        false
+    }
+
     /// A target the application wants a scroll to show, taken and cleared.
     ///
     /// Asked once per pass, right after input. The host resolves the request
@@ -846,9 +881,19 @@ pub struct Host<A: App> {
     /// press, a focused node that declares
     /// [`gorgon_petra::tree::Semantics::focus_quiet_on_press`] draws no
     /// indicator: its selection fill already marks it, and the pointer marks
-    /// where the eye is. Every other node draws its figure as before. Starts
-    /// true, so focus seated before any input is shown.
+    /// where the eye is. Every other node draws its figure as before.
     focus_visible: bool,
+    /// Whether the operator has chosen anything yet: a key, text, a paste or
+    /// a press since the host started. Until then no node draws a focus
+    /// figure. Focus the engine seats on the first focusable at start-up,
+    /// or that an application asks for before any input, is where a key
+    /// *would* land, not a choice the operator made: the web's
+    /// `:focus-visible` rule for a page nobody has touched, and the
+    /// reference editors' fresh window, which marks no tab nobody picked.
+    /// The node still holds focus, so the first key goes there and shows
+    /// the figure on that pass. After the first input, the press rule
+    /// ([`Self::focus_visible`]) decides as before.
+    keyed: bool,
     /// Tessellated picture of the last full paint, without the caret. A hop
     /// replays these meshes instead of walking every placement; eframe
     /// tessellates `Shape::Mesh` by pointer, not by rebuilding glyph verts.
@@ -1296,6 +1341,7 @@ impl<A: App> Host<A> {
             selection_drag: false,
             caret: FocusCaret::new(),
             focus_visible: true,
+            keyed: false,
             scene: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             gpu: None,
@@ -1729,6 +1775,22 @@ impl<A: App> Host<A> {
         &mut self.focus
     }
 
+    /// Move focus to `id` on the operator's behalf: what an assistive
+    /// technology's focus action or a test driver's `Action::Focus` does.
+    /// Unlike [`Self::focus_mut`], an application's own move, this counts
+    /// as the operator's first input ([`Self::keyed`]), so the focus figure
+    /// shows.
+    ///
+    /// # Errors
+    ///
+    /// What [`FocusTree::focus`] refuses: an unknown id, or a move out of an
+    /// open modal.
+    pub fn operator_focus(&mut self, id: &str) -> Result<(), gorgon_petra::focus::FocusError> {
+        self.focus_mut().focus(id)?;
+        self.keyed = true;
+        Ok(())
+    }
+
     /// The layout state this host negotiates against.
     pub fn state(&self) -> &LayoutState {
         &self.state
@@ -2032,6 +2094,17 @@ impl<A: App> Host<A> {
         };
 
         let had_input = self.deliver_input(ctx);
+        // The window's close, after this pass's input so a press that
+        // answered a quit question closes on the pass that heard it.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.app.close_requested() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if self.app.close_request() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if self.app.paste_request() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        }
         // After the input, like the clipboard: a key handled this pass may be
         // the one that asked for the scroll. Resolved against the frame on
         // screen now, so a target already placed moves on this pass; one that
@@ -2576,9 +2649,13 @@ impl<A: App> Host<A> {
         self.last_report = Some(report);
     }
 
-    /// Whether the focus indicator is withheld this frame: the last choice
-    /// was a press and the focused node asked for quiet after one.
+    /// Whether the focus indicator is withheld this frame: no input has
+    /// arrived yet ([`Self::keyed`]), or the last choice was a press and the
+    /// focused node asked for quiet after one.
     fn focus_quiet(&self, frame: &PetrifiedFrame) -> bool {
+        if !self.keyed {
+            return true;
+        }
         !self.focus_visible
             && frame
                 .placements
@@ -3245,8 +3322,12 @@ impl<A: App> Host<A> {
                 | InputEvent::Text(_)
                 | InputEvent::Paste(_) => {
                     self.focus_visible = true;
+                    self.keyed = true;
                 }
-                InputEvent::PointerPressed { .. } => self.focus_visible = false,
+                InputEvent::PointerPressed { .. } => {
+                    self.focus_visible = false;
+                    self.keyed = true;
+                }
                 _ => {}
             }
         }
@@ -7381,6 +7462,33 @@ mod tests {
     /// many passes that took. Panics rather than looping forever, because an
     /// unbounded stream of repaints is exactly what the zero-idle contract
     /// forbids and what this helper exists to catch.
+    /// Mark the host as past the operator's first input, so a test about
+    /// the figure's flight or the press rule starts where those rules
+    /// apply. [`focus_seated_before_any_input_draws_no_figure`] holds the
+    /// start-up rule itself.
+    fn wake(host: &mut Host<Demo>) {
+        host.keyed = true;
+    }
+
+    /// Focus the engine seats at start-up draws no figure until the
+    /// operator's first input; the node still holds focus, and the first key
+    /// shows the figure on it.
+    #[test]
+    fn focus_seated_before_any_input_draws_no_figure() {
+        let (ctx, mut host) = construct(Demo::default());
+        settle(&ctx, &mut host, 4);
+        assert_eq!(host.state().focused.as_deref(), Some("/root/filter"));
+        assert_eq!(
+            host.report().expect("a report").focus_rings,
+            0,
+            "nobody chose the start-up focus"
+        );
+        step(&ctx, &mut host, key_press(Key::F20, Modifiers::NONE));
+        settle(&ctx, &mut host, 4);
+        assert_eq!(host.state().focused.as_deref(), Some("/root/filter"));
+        assert_eq!(host.report().expect("a report").focus_rings, 1);
+    }
+
     fn settle(ctx: &Context, host: &mut Host<Demo>, bound: usize) -> usize {
         for pass in 1..=bound {
             if !step(ctx, host, RawInput::default()).is_zero() {
@@ -7724,6 +7832,7 @@ mod tests {
                 quiet_filter: quiet,
                 ..Demo::default()
             });
+            wake(&mut host);
             settle(&ctx, &mut host, 4);
             assert_eq!(host.report().expect("a report").focus_rings, 1);
 
@@ -7764,6 +7873,7 @@ mod tests {
     #[test]
     fn the_frame_the_host_paints_shows_where_focus_is() {
         let (ctx, mut host) = construct(Demo::default());
+        wake(&mut host);
         // The first pass seats focus after petrify, so its own frame is
         // ringless; the repaint it asks for is what produces the one below.
         settle(&ctx, &mut host, 4);
@@ -7840,6 +7950,7 @@ mod tests {
     #[test]
     fn a_stale_view_is_rebuilt_during_a_flight_once() {
         let (ctx, mut host) = construct(Demo::default());
+        wake(&mut host);
         settle(&ctx, &mut host, 4);
         step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
         assert!(host.caret().is_moving(), "Tab must start a hop");
@@ -7869,6 +7980,7 @@ mod tests {
     #[test]
     fn a_change_set_during_a_flight_is_built_into_the_next_frame() {
         let (ctx, mut host) = construct(Demo::default());
+        wake(&mut host);
         settle(&ctx, &mut host, 4);
         step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
         assert!(host.caret().is_moving(), "Tab must start a hop");
@@ -7892,6 +8004,7 @@ mod tests {
             always_all: true,
             ..Demo::default()
         });
+        wake(&mut host);
         settle(&ctx, &mut host, 4);
         step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
         assert!(host.caret().is_moving(), "Tab must start a hop");
@@ -7926,6 +8039,7 @@ mod tests {
             always_all: true,
             ..Demo::default()
         });
+        wake(&mut host);
         settle(&ctx, &mut host, 4);
         step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
         assert!(host.caret().is_moving(), "Tab must start a hop");
@@ -7949,6 +8063,7 @@ mod tests {
     #[test]
     fn a_flying_caret_does_not_rebuild_the_tree() {
         let (ctx, mut host) = construct(Demo::default());
+        wake(&mut host);
         settle(&ctx, &mut host, 4);
         step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
         assert!(host.caret().is_moving(), "Tab must start a hop");
@@ -7980,6 +8095,7 @@ mod tests {
     #[test]
     fn a_hop_does_not_repaint_placements_once_the_scene_is_cached() {
         let (ctx, mut host) = construct(Demo::default());
+        wake(&mut host);
         settle(&ctx, &mut host, 4);
         step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
         assert!(host.caret().is_moving(), "Tab must start a hop");
@@ -8016,6 +8132,7 @@ mod tests {
     #[test]
     fn focus_moving_after_petrify_asks_for_another_frame() {
         let (ctx, mut host) = construct(Demo::default());
+        wake(&mut host);
 
         // Pass 1: nothing was focused when the frame was placed, and `update`
         // seats focus on the first focusable afterwards.

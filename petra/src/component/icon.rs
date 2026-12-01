@@ -671,6 +671,11 @@ pub enum IconMark {
     ReplaceAll,
     /// Carbon `stop--filled-alt`: one filled square.
     Stop,
+    /// Carbon `view`: the eye, open. [`IconMark::ViewOff`] without the
+    /// slash: the lens a stroked ellipse with radii (14, 10) and the pupil a
+    /// stroked ring at radius 5, viewBox `0 0 32 32`. An editor's "open
+    /// preview" action wears it.
+    View,
 }
 
 /// The box a mark is drawn in: which of Carbon's two glyph sizes.
@@ -951,6 +956,7 @@ fn draw_list(mark: IconMark, boxed: IconBox, tone: IconTone) -> DrawList {
         IconMark::Replace => actions::replace(size / 32.0, color),
         IconMark::ReplaceAll => actions::replace_all(size / 32.0, color),
         IconMark::Stop => actions::stop(size / 32.0, color),
+        IconMark::View => files::view(size / 32.0, color),
     };
     DrawList::new(commands).unwrap_or_else(|err| panic!("{mark:?} draw list refused: {err}"))
 }
@@ -1924,7 +1930,7 @@ mod tests {
     use crate::draw::{ColorRef, Command, DrawList};
     use crate::tree::NodeKind;
 
-    const EVERY_MARK: [IconMark; 86] = [
+    const EVERY_MARK: [IconMark; 87] = [
         IconMark::CaretLeft,
         IconMark::CaretRight,
         IconMark::CaretDown,
@@ -2011,6 +2017,7 @@ mod tests {
         IconMark::Replace,
         IconMark::ReplaceAll,
         IconMark::Stop,
+        IconMark::View,
     ];
 
     fn list(node: &crate::tree::ViewNode) -> &DrawList {
