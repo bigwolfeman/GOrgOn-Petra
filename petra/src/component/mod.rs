@@ -333,11 +333,12 @@ pub use structured_list::{
     structured_list_row_static, structured_list_sized, structured_list_weights_at,
 };
 pub use tabs::{
-    CHROME_ICON_TAB_WIDTH, DIRTY_MARK, DOCUMENT_TAB_CLOSE, DOCUMENT_TAB_HEIGHT, DOCUMENT_TAB_SLOT,
+    CHROME_ICON_TAB_WIDTH, DIRTY_MARK, DOCUMENT_TAB_CLOSE, DOCUMENT_TAB_DROP_BAR,
+    DOCUMENT_TAB_HEIGHT, DOCUMENT_TAB_SLOT, DOCUMENT_TAB_UNPIN, DocumentTabState, DropSide,
     chrome_icon_tab, chrome_icon_tab_bar, contained_tab, contained_tab_bar, contained_tab_lg,
     contained_tab_with_secondary, contained_tab_xl, document_tab, document_tab_bar,
-    document_tab_bar_with, document_tab_closable, document_tab_dirty, tab, tab_bar, tab_with_icon,
-    vertical_tab, vertical_tab_bar,
+    document_tab_bar_with, document_tab_closable, document_tab_dirty, document_tab_marked, tab,
+    tab_bar, tab_with_icon, vertical_tab, vertical_tab_bar,
 };
 pub use tag::{
     COUNT_TAG_HEIGHT, dismissible_tag, selectable_tag, tag, tag_count, tag_lg, tag_operational,

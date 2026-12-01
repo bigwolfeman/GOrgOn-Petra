@@ -651,7 +651,7 @@ mod tests {
     }
 
     /// Logical window size every test runs at.
-    const WINDOW: Size = Size::new(200.0, 120.0);
+    const WINDOW: Size = Size::new(200.0, 140.0);
 
     fn sized(mut input: RawInput) -> RawInput {
         input.screen_rect = Some(egui::Rect::from_min_size(
@@ -1171,7 +1171,7 @@ mod tests {
     /// The marks [`Sheet`] lays out: the version-control glyphs and the
     /// marks they sit beside in a row, then the file-tree marks, so a reader
     /// compares them at 1x.
-    const SHEET_MARKS: [gorgon_petra::component::IconMark; 60] = {
+    const SHEET_MARKS: [gorgon_petra::component::IconMark; 61] = {
         use gorgon_petra::component::IconMark as M;
         [
             M::Circle,
@@ -1234,11 +1234,12 @@ mod tests {
             M::View,
             M::Edit,
             M::Copy,
+            M::Pin,
         ]
     };
 
     /// Marks to a row on the sheet: ten 16-unit marks and their gaps fill the
-    /// 200-unit test window, and six rows fill its 120.
+    /// 200-unit test window, and seven rows fill its 140.
     const SHEET_PER_ROW: usize = 10;
 
     /// [`SHEET_PER_ROW`] marks to a row, 16 units each with a `spacing.xs`

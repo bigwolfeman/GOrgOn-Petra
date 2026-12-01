@@ -676,6 +676,11 @@ pub enum IconMark {
     /// stroked ring at radius 5, viewBox `0 0 32 32`. An editor's "open
     /// preview" action wears it.
     View,
+    /// Carbon `pin`: a push-pin tilted 45 degrees, needle down-left. Filled
+    /// shapes in the 32-unit viewBox: the needle (a 2-wide band), the tapered
+    /// body and the flat cap (a 14-wide band). A pinned document tab wears
+    /// it.
+    Pin,
 }
 
 /// The box a mark is drawn in: which of Carbon's two glyph sizes.
@@ -957,6 +962,7 @@ fn draw_list(mark: IconMark, boxed: IconBox, tone: IconTone) -> DrawList {
         IconMark::ReplaceAll => actions::replace_all(size / 32.0, color),
         IconMark::Stop => actions::stop(size / 32.0, color),
         IconMark::View => files::view(size / 32.0, color),
+        IconMark::Pin => files::pin(size / 32.0, color),
     };
     DrawList::new(commands).unwrap_or_else(|err| panic!("{mark:?} draw list refused: {err}"))
 }
@@ -1930,7 +1936,7 @@ mod tests {
     use crate::draw::{ColorRef, Command, DrawList};
     use crate::tree::NodeKind;
 
-    const EVERY_MARK: [IconMark; 87] = [
+    const EVERY_MARK: [IconMark; 88] = [
         IconMark::CaretLeft,
         IconMark::CaretRight,
         IconMark::CaretDown,
@@ -2018,6 +2024,7 @@ mod tests {
         IconMark::ReplaceAll,
         IconMark::Stop,
         IconMark::View,
+        IconMark::Pin,
     ];
 
     fn list(node: &crate::tree::ViewNode) -> &DrawList {
