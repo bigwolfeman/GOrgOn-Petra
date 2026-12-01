@@ -231,22 +231,49 @@ pub fn quick_pick(
     items: Vec<QuickPickItem>,
     empty: &str,
 ) -> ViewNode {
-    let mut children = Vec::with_capacity(items.len() + 2);
+    let mut children = Vec::with_capacity(3);
     if let Some(title) = title {
-        let mut words = text("title", title);
-        words.props.style = Some(t(TYPOGRAPHY_BODY_COMPACT));
-        words.props.wrap = Some(TextWrap::Ellipsis);
-        words
-            .props
-            .tokens
-            .insert("foreground".into(), t(TEXT_MUTED));
-        let mut head = stack("head", Axis::Horizontal, None, vec![words]);
-        head.props.justify = Some(Justify::Center);
-        head.props.align = Some(CrossAlign::Center);
-        head.constraints = pin_block(QUICK_PICK_ROW_HEIGHT);
-        children.push(head);
+        children.push(head(title));
     }
     children.push(field(query, placeholder, cursor));
+    children.push(rows(items, empty, placeholder));
+    panel(key, children, title.unwrap_or(placeholder))
+}
+
+/// A quick pick with no filter field, keyed `key`: the rows alone, in the
+/// same panel at the same place. For a choice made with the keys that
+/// opened it and nothing typed, such as an editor's tab switcher held open
+/// by Ctrl. `label` names the panel and its list for assistive tech; no
+/// words are drawn for it. `empty` is the line shown when there are no rows.
+#[must_use]
+pub fn quick_list(
+    key: impl Into<Key>,
+    label: &str,
+    items: Vec<QuickPickItem>,
+    empty: &str,
+) -> ViewNode {
+    panel(key, vec![rows(items, empty, label)], label)
+}
+
+/// The muted title line over a quick pick's field.
+fn head(title: &str) -> ViewNode {
+    let mut words = text("title", title);
+    words.props.style = Some(t(TYPOGRAPHY_BODY_COMPACT));
+    words.props.wrap = Some(TextWrap::Ellipsis);
+    words
+        .props
+        .tokens
+        .insert("foreground".into(), t(TEXT_MUTED));
+    let mut head = stack("head", Axis::Horizontal, None, vec![words]);
+    head.props.justify = Some(Justify::Center);
+    head.props.align = Some(CrossAlign::Center);
+    head.constraints = pin_block(QUICK_PICK_ROW_HEIGHT);
+    head
+}
+
+/// The rows, or the `empty` line when there are none. `label` names the
+/// list.
+fn rows(items: Vec<QuickPickItem>, empty: &str, label: &str) -> ViewNode {
     if items.is_empty() {
         let mut words = text("empty", empty);
         words.props.style = Some(t(TYPOGRAPHY_BODY_COMPACT));
@@ -261,27 +288,31 @@ pub fn quick_pick(
             ..InsetRefs::default()
         });
         note.constraints = pin_block(QUICK_PICK_ROW_HEIGHT);
-        children.push(note);
-    } else {
-        // One row with an icon keeps the icon column for every row, so the
-        // labels share one left edge.
-        let gutter = items
-            .iter()
-            .find_map(|item| item.icon)
-            .map(|mark| mark.extent(IconBox::Glyph));
-        let rows: Vec<ViewNode> = items
-            .into_iter()
-            .map(|item| item.build_in(gutter))
-            .collect();
-        let mut list = stack("rows", Axis::Vertical, None, rows);
-        list.props.align = Some(CrossAlign::Stretch);
-        list.semantics = Semantics {
-            role: Some(Role::List),
-            label: Some(placeholder.to_owned()),
-            ..Semantics::default()
-        };
-        children.push(list);
+        return note;
     }
+    // One row with an icon keeps the icon column for every row, so the
+    // labels share one left edge.
+    let gutter = items
+        .iter()
+        .find_map(|item| item.icon)
+        .map(|mark| mark.extent(IconBox::Glyph));
+    let rows: Vec<ViewNode> = items
+        .into_iter()
+        .map(|item| item.build_in(gutter))
+        .collect();
+    let mut list = stack("rows", Axis::Vertical, None, rows);
+    list.props.align = Some(CrossAlign::Stretch);
+    list.semantics = Semantics {
+        role: Some(Role::List),
+        label: Some(label.to_owned()),
+        ..Semantics::default()
+    };
+    list
+}
+
+/// The floating panel keyed `key` that holds `children`, hung from the
+/// top centre of the viewport; `label` names the dialog.
+fn panel(key: impl Into<Key>, children: Vec<ViewNode>, label: &str) -> ViewNode {
     let mut body = stack("body", Axis::Vertical, Some(SPACING_02), children);
     body.props.align = Some(CrossAlign::Stretch);
 
@@ -326,7 +357,7 @@ pub fn quick_pick(
     );
     node.semantics = Semantics {
         role: Some(Role::Dialog),
-        label: Some(title.unwrap_or(placeholder).to_owned()),
+        label: Some(label.to_owned()),
         ..Semantics::default()
     };
     node
@@ -501,5 +532,42 @@ mod tests {
         );
         let lone = QuickPickItem::new("c", "C").build();
         assert_eq!(lone.children[0].key.as_str(), "label", "no gap alone");
+    }
+
+    /// A quick list is the quick pick's panel with no field and no title:
+    /// a dialog named by its label over the rows.
+    #[test]
+    fn a_quick_list_has_no_field() {
+        fn keys(node: &ViewNode, out: &mut Vec<String>) {
+            out.push(node.key.as_str().to_owned());
+            for child in &node.children {
+                keys(child, out);
+            }
+        }
+        let list = quick_list(
+            "switch",
+            "Open tabs",
+            vec![QuickPickItem::new("a", "a.rs").chosen(true)],
+            "none",
+        );
+        assert_eq!(list.semantics.role, Some(Role::Dialog));
+        assert_eq!(list.semantics.label.as_deref(), Some("Open tabs"));
+        let mut all = Vec::new();
+        keys(&list, &mut all);
+        assert!(all.iter().any(|k| k == "a"), "{all:?}");
+        assert!(!all.iter().any(|k| k == "query" || k == "title"), "{all:?}");
+        let pick = quick_pick(
+            "switch",
+            None,
+            "",
+            "Open tabs",
+            TextCursor::at(0),
+            vec![QuickPickItem::new("a", "a.rs")],
+            "none",
+        );
+        assert_eq!(
+            pick.props.anchor, list.props.anchor,
+            "the list hangs where the pick does"
+        );
     }
 }

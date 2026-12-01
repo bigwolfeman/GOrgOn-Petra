@@ -308,7 +308,8 @@ pub use progress_indicator::{
     progress_indicator, progress_indicator_interactive, progress_step, progress_step_interactive,
 };
 pub use quick_pick::{
-    QUICK_PICK_FIELD_HEIGHT, QUICK_PICK_ROW_HEIGHT, QUICK_PICK_WIDTH, QuickPickItem, quick_pick,
+    QUICK_PICK_FIELD_HEIGHT, QUICK_PICK_ROW_HEIGHT, QUICK_PICK_WIDTH, QuickPickItem, quick_list,
+    quick_pick,
 };
 pub use rating::rating;
 pub use readonly::readonly;
@@ -337,8 +338,8 @@ pub use tabs::{
     DOCUMENT_TAB_HEIGHT, DOCUMENT_TAB_SLOT, DOCUMENT_TAB_UNPIN, DocumentTabState, DropSide,
     chrome_icon_tab, chrome_icon_tab_bar, contained_tab, contained_tab_bar, contained_tab_lg,
     contained_tab_with_secondary, contained_tab_xl, document_tab, document_tab_bar,
-    document_tab_bar_with, document_tab_closable, document_tab_dirty, document_tab_marked, tab,
-    tab_bar, tab_with_icon, vertical_tab, vertical_tab_bar,
+    document_tab_bar_target, document_tab_bar_with, document_tab_closable, document_tab_dirty,
+    document_tab_marked, tab, tab_bar, tab_with_icon, vertical_tab, vertical_tab_bar,
 };
 pub use tag::{
     COUNT_TAG_HEIGHT, dismissible_tag, selectable_tag, tag, tag_count, tag_lg, tag_operational,

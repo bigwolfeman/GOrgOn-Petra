@@ -674,6 +674,10 @@ pub enum DropSide {
 /// The width of the bar that marks where a dragged tab lands.
 pub const DOCUMENT_TAB_DROP_BAR: f32 = 2.0;
 
+/// The width of the caps at both ends of the drop bar: an I-beam, so the
+/// mark is a shape and not a coloured line alone.
+pub const DOCUMENT_TAB_DROP_CAP: f32 = 6.0;
+
 /// [`document_tab`] with the reference editors' trailing slot, which the
 /// unsaved mark and the close control share. It is [`document_tab_marked`]
 /// with no preview and no pin.
@@ -840,14 +844,7 @@ pub fn document_tab_marked(
         }
         body.children.push(std::sync::Arc::new(held));
         if let Some(side) = drop {
-            let bar = std::sync::Arc::new(super::swatch(
-                "drop",
-                DOCUMENT_TAB_DROP_BAR,
-                DOCUMENT_TAB_SLOT,
-                Some(ACCENT_PRIMARY),
-                None,
-                None,
-            ));
+            let bar = std::sync::Arc::new(drop_bar());
             match side {
                 DropSide::Before => body.children.insert(0, bar),
                 DropSide::After => body.children.push(bar),
@@ -910,6 +907,70 @@ pub fn document_tab_bar_with(
     grid.children = viewport;
     grid.children.push(std::sync::Arc::new(cluster));
     bar.children = vec![std::sync::Arc::new(grid)];
+    bar
+}
+
+/// [`document_tab_bar_with`] while a dragged tab is over it: the strip takes
+/// a soft fill (`chrome.hover`), as the reference editors light the group a
+/// tab would drop into. The tab it lands beside carries the I-beam bar
+/// ([`DocumentTabState::drop`]), so the target is a fill and a shape, never
+/// a hue alone.
+pub fn document_tab_bar_target(
+    key: impl Into<Key>,
+    tabs: Vec<ViewNode>,
+    actions: Vec<ViewNode>,
+) -> ViewNode {
+    // The tabs at rest take the fill too, so the whole strip reads as the
+    // target; the selected tab keeps its own (`background@selected`).
+    let tabs = tabs
+        .into_iter()
+        .map(|mut tab| {
+            if tab.props.tokens.contains_key("background") {
+                tab.props
+                    .tokens
+                    .insert("background".into(), t(CHROME_HOVER));
+            }
+            tab
+        })
+        .collect();
+    let mut bar = document_tab_bar_with(key, tabs, actions);
+    bar.props
+        .tokens
+        .insert("background".into(), t(CHROME_HOVER));
+    bar
+}
+
+/// The I-beam that marks where a dragged tab lands: a stem
+/// [`DOCUMENT_TAB_DROP_BAR`] wide with a cap [`DOCUMENT_TAB_DROP_CAP`] wide
+/// at each end, all in the accent.
+fn drop_bar() -> ViewNode {
+    let cap = |key: &str| {
+        super::swatch(
+            key,
+            DOCUMENT_TAB_DROP_CAP,
+            DOCUMENT_TAB_DROP_BAR,
+            Some(ACCENT_PRIMARY),
+            None,
+            None,
+        )
+    };
+    let stem = super::swatch(
+        "stem",
+        DOCUMENT_TAB_DROP_BAR,
+        DOCUMENT_TAB_SLOT - 2.0 * DOCUMENT_TAB_DROP_BAR,
+        Some(ACCENT_PRIMARY),
+        None,
+        None,
+    );
+    let mut bar = stack(
+        "drop",
+        Axis::Vertical,
+        None,
+        vec![cap("cap-top"), stem, cap("cap-bottom")],
+    );
+    bar.props.align = Some(Align::Center);
+    bar.constraints.horizontal.min = Some(DOCUMENT_TAB_DROP_CAP);
+    bar.constraints.horizontal.max = Some(DOCUMENT_TAB_DROP_CAP);
     bar
 }
 
@@ -1269,11 +1330,50 @@ mod tests {
                 .map(|c| c.key.as_str().to_owned())
                 .collect::<Vec<_>>()
         };
+        let tab = marked(super::DocumentTabState {
+            drop: Some(super::DropSide::After),
+            ..Default::default()
+        });
+        let bar = named(&tab, "drop");
+        let parts: Vec<&str> = bar.children.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(parts, ["cap-top", "stem", "cap-bottom"], "an I-beam");
+        assert_eq!(
+            bar.constraints.horizontal.min,
+            Some(super::DOCUMENT_TAB_DROP_CAP)
+        );
         let before = keys(Some(super::DropSide::Before));
         assert_eq!(before.first().map(String::as_str), Some("drop"));
         let after = keys(Some(super::DropSide::After));
         assert_eq!(after.last().map(String::as_str), Some("drop"));
         assert!(!keys(None).iter().any(|k| k == "drop"));
+    }
+
+    /// A target strip and its resting tabs take the soft fill; the selected
+    /// tab keeps its own.
+    #[test]
+    fn a_target_strip_takes_the_soft_fill() {
+        let tabs = || {
+            vec![
+                marked(super::DocumentTabState {
+                    selected: true,
+                    ..Default::default()
+                }),
+                marked(Default::default()),
+            ]
+        };
+        let target = super::document_tab_bar_target("bar", tabs(), vec![]);
+        let plain = super::document_tab_bar_with("bar", tabs(), vec![]);
+        let fill = |node: &ViewNode| node.props.tokens.get("background").cloned();
+        assert_eq!(fill(&target), Some(t(CHROME_HOVER)));
+        assert_ne!(fill(&plain), fill(&target));
+        let row = named(&target, "row");
+        for tab in &row.children {
+            assert_eq!(fill(tab), Some(t(CHROME_HOVER)));
+            assert_eq!(
+                tab.props.tokens.get("background@selected").cloned(),
+                Some(t(CHROME_GROUND))
+            );
+        }
     }
 
     /// The name takes ", pinned", ", preview", ", unsaved", in that order.
