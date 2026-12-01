@@ -230,9 +230,21 @@ impl Keymap {
             (KeyCode::Char('k'), CTRL_SHIFT, EditCommand::DeleteLines),
             (KeyCode::Char('/'), CTRL, EditCommand::ToggleLineComment),
             (KeyCode::Char('l'), CTRL, EditCommand::ExpandLineSelection),
-            (KeyCode::Enter, CTRL, EditCommand::InsertLine { above: false }),
-            (KeyCode::Enter, CTRL_SHIFT, EditCommand::InsertLine { above: true }),
-            (KeyCode::Char('a'), CTRL_SHIFT, EditCommand::ToggleBlockComment),
+            (
+                KeyCode::Enter,
+                CTRL,
+                EditCommand::InsertLine { above: false },
+            ),
+            (
+                KeyCode::Enter,
+                CTRL_SHIFT,
+                EditCommand::InsertLine { above: true },
+            ),
+            (
+                KeyCode::Char('a'),
+                CTRL_SHIFT,
+                EditCommand::ToggleBlockComment,
+            ),
             (KeyCode::Char('u'), CTRL, EditCommand::CursorUndo),
             (KeyCode::Char(']'), CTRL, EditCommand::IndentLines),
             (KeyCode::Char('['), CTRL, EditCommand::Outdent),
@@ -415,11 +427,12 @@ mod tests {
             let found = match first {
                 None => map.lookup(key, modifiers),
                 Some((first, held)) => match map.resolve(None, first, held) {
-                    super::Lookup::Prefix(pending) => match map.resolve(Some(pending), key, modifiers)
-                    {
-                        super::Lookup::Action(action) => Some(action),
-                        _ => None,
-                    },
+                    super::Lookup::Prefix(pending) => {
+                        match map.resolve(Some(pending), key, modifiers) {
+                            super::Lookup::Action(action) => Some(action),
+                            _ => None,
+                        }
+                    }
                     _ => None,
                 },
             };

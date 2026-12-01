@@ -31,7 +31,8 @@ impl EditorState {
                 let first = self.buffer.line_of(r.start);
                 let whole = !r.is_empty()
                     && self.buffer.line_start(first) == r.start
-                    && (r.end == len || self.buffer.line_start(self.buffer.line_of(r.end)) == r.end);
+                    && (r.end == len
+                        || self.buffer.line_start(self.buffer.line_of(r.end)) == r.end);
                 let end_line = if whole {
                     self.buffer.line_of(r.end)
                 } else {
@@ -283,9 +284,7 @@ impl EditorState {
         let mut merged: Vec<Change> = Vec::with_capacity(changes.len());
         for change in changes {
             match merged.last_mut() {
-                Some(last)
-                    if last.range == change.range && change.range.is_empty() =>
-                {
+                Some(last) if last.range == change.range && change.range.is_empty() => {
                     last.text.push_str(&change.text);
                 }
                 _ => merged.push(change),
@@ -389,7 +388,13 @@ mod tests {
     #[test]
     fn select_line_takes_the_line_then_the_next() {
         let mut s = state("ab\ncd\nef");
-        s.apply(C::PlaceCaret { at: 1, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 1,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::ExpandLineSelection, 0);
         assert_eq!(primary(&s), 0..3);
         s.apply(C::ExpandLineSelection, 0);
@@ -401,7 +406,13 @@ mod tests {
     #[test]
     fn a_new_line_below_or_above_keeps_the_indent_and_takes_the_caret() {
         let mut s = state("  ab\ncd");
-        s.apply(C::PlaceCaret { at: 3, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 3,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::InsertLine { above: false }, 0);
         assert_eq!(text(&s), "  ab\n  \ncd");
         assert_eq!(primary(&s), 7..7);
@@ -416,7 +427,13 @@ mod tests {
     #[test]
     fn case_transforms_change_the_selection_or_the_word_at_the_caret() {
         let mut s = state("hello wide world");
-        s.apply(C::PlaceCaret { at: 7, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 7,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::TransformCase(CaseTransform::Upper), 0);
         assert_eq!(text(&s), "hello WIDE world");
         s.apply(C::SelectAll, 0);
@@ -441,7 +458,13 @@ mod tests {
     #[test]
     fn join_takes_the_next_line_and_its_indent_away() {
         let mut s = state("let a =\n    1;\nb");
-        s.apply(C::PlaceCaret { at: 0, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 0,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::JoinLines, 0);
         assert_eq!(text(&s), "let a = 1;\nb");
         s.apply(C::SelectAll, 0);
@@ -463,7 +486,13 @@ mod tests {
         s.apply(C::Select { ranges: vec![2..9] }, 0);
         s.apply(C::ToggleBlockComment, 0);
         assert_eq!(text(&s), "a b c");
-        s.apply(C::PlaceCaret { at: 0, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 0,
+                extend: false,
+            },
+            0,
+        );
         s.apply(C::ToggleBlockComment, 0);
         assert_eq!(text(&s), "/*  */a b c");
         assert_eq!(primary(&s), 3..3);
@@ -474,7 +503,13 @@ mod tests {
     #[test]
     fn cursor_undo_walks_back_the_caret_moves() {
         let mut s = state("abc def ghi");
-        s.apply(C::PlaceCaret { at: 2, extend: false }, 0);
+        s.apply(
+            C::PlaceCaret {
+                at: 2,
+                extend: false,
+            },
+            0,
+        );
         s.apply(
             C::Move {
                 motion: Motion::WordRight,

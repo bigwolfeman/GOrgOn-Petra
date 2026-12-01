@@ -503,9 +503,15 @@ fn short_error(error: &regex::Error) -> String {
     text.lines()
         .rev()
         .find(|line| line.trim_start().starts_with("error:"))
-        .map_or_else(|| text.lines().last().unwrap_or_default().to_owned(), |line| {
-            line.trim_start().trim_start_matches("error:").trim().to_owned()
-        })
+        .map_or_else(
+            || text.lines().last().unwrap_or_default().to_owned(),
+            |line| {
+                line.trim_start()
+                    .trim_start_matches("error:")
+                    .trim()
+                    .to_owned()
+            },
+        )
 }
 
 /// `at` in the text before `record` mapped to the text after it. A point
@@ -668,7 +674,11 @@ mod tests {
         assert!(across.multi_line());
         assert_eq!(ranges(&across), [10..15]);
         let anchored = Finder::new(r"^let", re(true), &buffer);
-        assert_eq!(ranges(&anchored), [0..3, 12..15], "`^` is each line's start");
+        assert_eq!(
+            ranges(&anchored),
+            [0..3, 12..15],
+            "`^` is each line's start"
+        );
         let blind = Finder::new(r"LET", re(false), &buffer);
         assert_eq!(blind.matches().len(), 2, "case-blind unless match case");
     }
@@ -678,9 +688,16 @@ mod tests {
         let buffer = TextBuffer::from_str("aaa");
         let bad = Finder::new("(a", re(false), &buffer);
         assert!(bad.matches().is_empty());
-        assert!(bad.error().is_some_and(|e| !e.is_empty()), "{:?}", bad.error());
+        assert!(
+            bad.error().is_some_and(|e| !e.is_empty()),
+            "{:?}",
+            bad.error()
+        );
         let empty = Finder::new("b*", re(false), &buffer);
-        assert!(empty.matches().is_empty(), "every match of b* here is empty");
+        assert!(
+            empty.matches().is_empty(),
+            "every match of b* here is empty"
+        );
         let star = Finder::new("a*", re(false), &buffer);
         assert_eq!(ranges(&star), [0..3]);
     }
