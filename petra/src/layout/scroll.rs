@@ -562,12 +562,12 @@ fn nav_button(key: &str, mark: crate::component::IconMark, label: &str) -> ViewN
 }
 
 /// The thumb's thickness across the axis.
-const THUMB_THICKNESS: &str = "spacing-02";
+pub(crate) const THUMB_THICKNESS: &str = "spacing-02";
 /// The gap between the thumb and the port's edges. A host's border lies
 /// over the port's edge (a border takes no space), so this is also the gap
 /// to that line: at 2 the thumb sat one pixel off a tile border and read as
 /// a doubled line.
-const THUMB_INSET: &str = "spacing-02";
+pub(crate) const THUMB_INSET: &str = "spacing-02";
 /// The shortest thumb, so a very long list still shows a target.
 const THUMB_MIN_LENGTH: &str = "spacing-05";
 

@@ -67,6 +67,19 @@ pub const FRAME_KEY: &str = "code-frame";
 /// The key of the overview ruler canvas.
 pub const OVERVIEW_KEY: &str = "overview";
 
+/// The key of the overlay that holds the scroll and the sticky strip over
+/// it ([`code_view_with_lanes`]).
+pub const VIEW_HOST_KEY: &str = "view-host";
+
+/// The key of the sticky-scroll strip ([`sticky_strip`]).
+pub const STICKY_KEY: &str = "sticky";
+
+/// The most header rows a sticky strip holds.
+pub const STICKY_MAX: usize = 5;
+
+/// The hairline under a sticky strip.
+const STICKY_RULE: &str = "border-subtle-01";
+
 /// The key of the minimap lane ([`code_view_with_lanes`]).
 pub const MINIMAP_KEY: &str = "minimap";
 
@@ -397,22 +410,30 @@ pub fn code_view(
 /// [`FRAME_KEY`]. The scroll keeps its key, one level down.
 #[must_use]
 pub fn code_view_with_overview(view: ViewNode, overview: Arc<DrawList>) -> ViewNode {
-    code_view_with_lanes(view, None, overview)
+    code_view_with_lanes(view, None, None, overview)
 }
 
-/// `view` with the minimap (`minimap`, from [`minimap::raster`]; `None`
-/// for none) and the overview ruler at its right edge, in that order, as
-/// VS Code stands them. The minimap's picture is drawn at one cell per
-/// logical pixel from the lane's top, so the cells stay square.
+/// `view` with the sticky strip over its top (`sticky`, from
+/// [`sticky_strip`]), the minimap (`minimap`, from [`minimap::raster`]) and
+/// the overview ruler at its right edge, in that order, as VS Code stands
+/// them. `None` leaves a part out. The minimap's picture is drawn at one
+/// cell per logical pixel from the lane's top, so the cells stay square.
+///
+/// The scroll stands in an overlay keyed [`VIEW_HOST_KEY`], with the strip
+/// over it when there is one. The overlay is there with or without a strip,
+/// so the scroll's path (`code-frame/view-host/code`) never moves and focus
+/// stays on it as the strip comes and goes. The strip declares no
+/// interaction, so a wheel over it still reaches the scroll under it.
 #[must_use]
 pub fn code_view_with_lanes(
     view: ViewNode,
+    sticky: Option<ViewNode>,
     minimap: Option<Arc<crate::tree::Raster>>,
     overview: Arc<DrawList>,
 ) -> ViewNode {
     let mut ruler = lane(OVERVIEW_KEY, overview, OVERVIEW_WIDTH);
     ruler.props.tokens.insert("background".into(), t(GROUND));
-    let mut children = vec![view];
+    let mut children = vec![view_host(view, sticky)];
     if let Some(raster) = minimap {
         children.push(minimap_lane(raster));
     }
@@ -420,6 +441,99 @@ pub fn code_view_with_lanes(
     let mut frame = flush(FRAME_KEY, Axis::Horizontal, children);
     frame.props.tokens.insert("background".into(), t(GROUND));
     frame
+}
+
+/// The sticky strip: `rows` (header rows from [`code_line`], outermost
+/// first, each `pitch` tall) at the top of the view, with a hairline under
+/// them. The last row slides `push` up (`0` to `pitch`) under the row above
+/// it, as its scope's last line scrolls past. A lone row has no row to slide
+/// under, and Petra has no way to cut a node's top, so it does not slide.
+/// `None` for no rows.
+///
+/// ```text
+///   ┌ row 0 ──────────────┐  layer 2: rows 0 .. k-1, on top
+///   │ row 1               │
+///   ├ row k (pushed up) ──┤  layer 1: the last row, under them
+///   └─────────────────────┘  hairline
+/// ```
+#[must_use]
+pub fn sticky_strip(rows: Vec<ViewNode>, push: f32, pitch: f32) -> Option<ViewNode> {
+    let k = rows.len();
+    if k == 0 || pitch <= 0.0 {
+        return None;
+    }
+    let push = if k > 1 { push.clamp(0.0, pitch) } else { 0.0 };
+    let height = k as f32 * pitch - push;
+    let tall = |node: ViewNode, h: f32| {
+        node.with_constraints(Constraints {
+            horizontal: AxisConstraint::default(),
+            vertical: AxisConstraint {
+                min: Some(h),
+                max: Some(h),
+                priority: 0,
+            },
+        })
+    };
+    let gap = |key: &str, h: f32| tall(ViewNode::new(NodeKind::Spacer, key), h.max(0.0));
+    let mut rows: Vec<ViewNode> = rows
+        .into_iter()
+        .map(|mut row| {
+            row.props.tokens.insert("background".into(), t(GROUND));
+            tall(row, pitch)
+        })
+        .collect();
+    let last = rows.pop()?;
+    let under = flush(
+        "under",
+        Axis::Vertical,
+        vec![gap("lead", height - pitch), last],
+    );
+    let above = flush("above", Axis::Vertical, rows);
+    let mut rule = tall(ViewNode::new(NodeKind::Stack, "rule"), 1.0);
+    rule.props
+        .tokens
+        .insert("background".into(), t(STICKY_RULE));
+    let rule = flush("rule-at", Axis::Vertical, vec![gap("lead", height), rule]);
+    let mut strip = tall(
+        ViewNode::new(NodeKind::Overlay, "strip").with_children(vec![under, above, rule]),
+        height + 1.0,
+    );
+    // The strip stops short of the scroll's thumb, by the thumb's own inset
+    // and thickness, so the thumb stays in sight under it.
+    strip.props.padding = Some(InsetRefs {
+        right: Some(t(crate::layout::scroll::THUMB_THICKNESS)),
+        ..InsetRefs::default()
+    });
+    let mut sticky = flush(STICKY_KEY, Axis::Vertical, vec![strip]);
+    sticky.props.padding = Some(InsetRefs {
+        right: Some(t(crate::layout::scroll::THUMB_INSET)),
+        ..InsetRefs::default()
+    });
+    Some(sticky)
+}
+
+/// The header line under `pos` in the sticky strip of the view whose rows
+/// come from `source`: its 1-based number. `None` off the strip.
+#[must_use]
+pub fn sticky_at(frame: &PetrifiedFrame, source: &str, pos: Point) -> Option<u64> {
+    let view = view_id(frame, source)?;
+    let host = view.strip_suffix(&format!("/{CODE_KEY}"))?;
+    let prefix = format!("{host}/{STICKY_KEY}/");
+    // The topmost placement under `pos` inside a header row: the strip's
+    // gaps and hairline layer cover the rows too, and name no line.
+    frame.paint_order().into_iter().rev().find_map(|p| {
+        let tail = p.id.strip_prefix(&prefix)?;
+        (p.rect.contains(pos) && p.clip.contains(pos)).then_some(())?;
+        tail.split('/').rev().find_map(line_of_key)
+    })
+}
+
+/// The id of the frame keyed [`FRAME_KEY`] around the code view `view`,
+/// whether or not the view stands in a [`VIEW_HOST_KEY`] overlay.
+fn frame_of(view: &str) -> Option<&str> {
+    let tail = format!("/{FRAME_KEY}/");
+    let at = view.rfind(&tail)?;
+    Some(&view[..at + tail.len() - 1])
 }
 
 /// The minimap lane: a column [`minimap::MINIMAP_WIDTH`] wide holding the
@@ -454,7 +568,15 @@ fn minimap_lane(raster: Arc<crate::tree::Raster>) -> ViewNode {
 /// the code view of every tile.
 #[must_use]
 pub fn code_frame(view: ViewNode) -> ViewNode {
-    flush(FRAME_KEY, Axis::Horizontal, vec![view])
+    flush(FRAME_KEY, Axis::Horizontal, vec![view_host(view, None)])
+}
+
+/// The overlay keyed [`VIEW_HOST_KEY`] holding the scroll and, over it, the
+/// sticky strip.
+fn view_host(view: ViewNode, sticky: Option<ViewNode>) -> ViewNode {
+    let mut layers = vec![view];
+    layers.extend(sticky);
+    ViewNode::new(NodeKind::Overlay, VIEW_HOST_KEY).with_children(layers)
 }
 
 /// Where in a row a pointer is.
@@ -549,7 +671,7 @@ pub fn locate(frame: &PetrifiedFrame, source: &str, pos: Point, reach: bool) -> 
 #[must_use]
 pub fn overview_at(frame: &PetrifiedFrame, source: &str, pos: Point) -> Option<f32> {
     let view = view_id(frame, source)?;
-    let frame_id = view.strip_suffix(&format!("/{CODE_KEY}"))?;
+    let frame_id = frame_of(&view)?;
     let ruler = frame.placement(&format!("{frame_id}/{OVERVIEW_KEY}"))?;
     (ruler.rect.contains(pos) && ruler.rect.h > 0.0)
         .then(|| ((pos.y - ruler.rect.y) / ruler.rect.h).clamp(0.0, 1.0))
@@ -561,7 +683,7 @@ pub fn overview_at(frame: &PetrifiedFrame, source: &str, pos: Point) -> Option<f
 #[must_use]
 pub fn minimap_at(frame: &PetrifiedFrame, source: &str, pos: Point) -> Option<f32> {
     let view = view_id(frame, source)?;
-    let frame_id = view.strip_suffix(&format!("/{CODE_KEY}"))?;
+    let frame_id = frame_of(&view)?;
     let lane = frame.placement(&format!("{frame_id}/{MINIMAP_KEY}"))?;
     lane.rect
         .contains(pos)
@@ -723,5 +845,45 @@ mod tests {
         assert_eq!(edit.kind, NodeKind::Scroll);
         let ruler = find(&edit, "ruler").expect("ruler");
         assert_eq!(ruler.props.opacity, Some(0.0));
+    }
+
+    /// The strip is as tall as its rows less the slide, plus the hairline;
+    /// the last row stands under the others, its bottom at the strip's.
+    #[test]
+    fn a_sticky_strip_slides_its_last_row_under_the_others() {
+        let row = |n| {
+            code_line(CodeLine {
+                number: n,
+                number_width: 2,
+                text: "fn x() {".into(),
+                ..CodeLine::default()
+            })
+        };
+        let strip = super::sticky_strip(vec![row(1), row(2), row(3)], 8.0, 20.0).expect("strip");
+        assert_eq!(strip.key.as_str(), super::STICKY_KEY);
+        let inner = find(&strip, "strip").expect("strip overlay");
+        assert_eq!(inner.kind, NodeKind::Overlay);
+        assert_eq!(inner.constraints.vertical.max, Some(53.0));
+        let under = find(inner, "under").expect("under");
+        assert_eq!(under.children[0].constraints.vertical.max, Some(32.0));
+        assert_eq!(under.children[1].key.as_str(), "line-3");
+        let above = find(inner, "above").expect("above");
+        assert_eq!(above.children.len(), 2);
+        // The slide never passes a row, and a lone row does not slide.
+        let two = super::sticky_strip(vec![row(1), row(2)], 50.0, 20.0).expect("strip");
+        assert_eq!(
+            find(&two, "strip").expect("strip").constraints.vertical.max,
+            Some(21.0)
+        );
+        let lone = super::sticky_strip(vec![row(1)], 8.0, 20.0).expect("strip");
+        assert_eq!(
+            find(&lone, "strip")
+                .expect("strip")
+                .constraints
+                .vertical
+                .max,
+            Some(21.0)
+        );
+        assert!(super::sticky_strip(Vec::new(), 0.0, 20.0).is_none());
     }
 }
