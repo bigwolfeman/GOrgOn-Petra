@@ -290,9 +290,9 @@ impl Keymap {
             CTRL,
             KeyAction::Edit(EditCommand::SkipToNextMatch),
         );
-        // VS Code's fold-all is Ctrl+K Ctrl+0, but Ctrl+0 is the shell's
-        // text-size reset and never reaches the editor; Ctrl+K then a bare 0
-        // is the nearest free chord.
+        // VS Code's fold-all is Ctrl+K Ctrl+0. Ctrl+K then a bare 0 is bound
+        // too, for a host whose Ctrl+0 (a text-size reset) never reaches the
+        // editor.
         map.bind_after(
             k,
             KeyCode::Char('0'),
