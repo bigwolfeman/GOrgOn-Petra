@@ -14,10 +14,12 @@ use super::buffer::TextBuffer;
 use super::command::{EditCommand, Motion};
 use super::history::{EditKind, History};
 use super::motion::{self, cells_to};
+use super::rows::{RowLayout, Wrap};
 use super::selection::{Selection, Selections};
 use super::transaction::{Assoc, Change, EditRecord, Transaction};
 
 mod lines;
+mod multi;
 
 /// The editor's settings (spec 006 FR-026).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +93,11 @@ pub struct EditorState {
     /// typing that closer there steps over it, and Backspace between the
     /// pair deletes both. Cleared when a caret moves on its own.
     auto_closed: Vec<usize>,
+    /// Folds and soft wrap: how lines become visual rows.
+    rows: RowLayout,
+    /// The last Ctrl+D started from a lone caret, so it matches whole
+    /// words; cleared by any other selection change.
+    match_whole_word: bool,
 }
 
 impl Default for EditorState {
@@ -113,7 +120,22 @@ impl EditorState {
             records: Vec::new(),
             last_copy: None,
             auto_closed: Vec::new(),
+            rows: RowLayout::default(),
+            match_whole_word: false,
         }
+    }
+
+    /// How lines become visual rows: folds and soft wrap.
+    #[must_use]
+    pub fn rows(&self) -> &RowLayout {
+        &self.rows
+    }
+
+    /// Wrap lines at `cells` drawn cells, or stop wrapping (`None`).
+    pub fn set_wrap(&mut self, cells: Option<usize>) {
+        let tab = self.config.tab_size;
+        self.rows
+            .set_wrap(cells.map(|cells| Wrap { cells, tab }), &self.buffer);
     }
 
     /// The text.
@@ -149,13 +171,30 @@ impl EditorState {
 
     /// Change the settings. The history's merge window follows.
     pub fn set_config(&mut self, config: EditorConfig) {
+        let retab = self.config.tab_size != config.tab_size;
         self.config = config;
         self.history.set_merge_ms(config.undo_merge_ms);
+        if retab && let Some(wrap) = self.rows.wrap() {
+            self.rows.set_wrap(None, &self.buffer);
+            self.rows.set_wrap(
+                Some(Wrap {
+                    cells: wrap.cells,
+                    tab: config.tab_size,
+                }),
+                &self.buffer,
+            );
+        }
     }
 
     /// Lines a page move travels.
     pub fn set_page_lines(&mut self, lines: usize) {
         self.page_lines = lines.max(1);
+    }
+
+    /// Lines a page move travels (the view's height in rows, less one).
+    #[must_use]
+    pub fn page_lines(&self) -> usize {
+        self.page_lines
     }
 
     /// Increments on every change to the text, undo and redo included.
@@ -201,7 +240,9 @@ impl EditorState {
             })
             .collect();
         let transaction = Transaction::single(0..self.buffer.len_bytes(), text);
+        let mark = self.records.len();
         let inverse = transaction.apply(&mut self.buffer, &mut self.records);
+        self.rows.edited(&self.records[mark..], &self.buffer);
         let place = |b: &TextBuffer, line: usize, col: usize| {
             let line = line.min(b.len_lines() - 1);
             let range = b.line_range(line);
@@ -229,6 +270,30 @@ impl EditorState {
 
     /// Apply `command` at time `now_ms` (for undo grouping).
     pub fn apply(&mut self, command: EditCommand, now_ms: u64) -> Outcome {
+        let mark = self.records.len();
+        if !matches!(
+            command,
+            EditCommand::AddNextMatch
+                | EditCommand::SkipToNextMatch
+                | EditCommand::SelectAllMatches
+                | EditCommand::Copy
+                | EditCommand::Fold { .. }
+                | EditCommand::Unfold { .. }
+                | EditCommand::UnfoldAll
+        ) {
+            self.match_whole_word = false;
+        }
+        let mut outcome = self.apply_one(command, now_ms);
+        if self.records.len() > mark {
+            self.rows.edited(&self.records[mark..], &self.buffer);
+        }
+        if self.reveal_carets() {
+            outcome.moved = true;
+        }
+        outcome
+    }
+
+    fn apply_one(&mut self, command: EditCommand, now_ms: u64) -> Outcome {
         // A caret moved on its own leaves the auto-closed pairs behind.
         if matches!(
             command,
@@ -240,6 +305,13 @@ impl EditorState {
                 | EditCommand::SelectLine { .. }
                 | EditCommand::DragTo { .. }
                 | EditCommand::Select { .. }
+                | EditCommand::AddNextMatch
+                | EditCommand::SkipToNextMatch
+                | EditCommand::SelectAllMatches
+                | EditCommand::AddCaretVertical { .. }
+                | EditCommand::ToggleCaret { .. }
+                | EditCommand::ColumnSelect { .. }
+                | EditCommand::JumpToBracket
         ) {
             self.forget_auto_closed();
         }
@@ -332,6 +404,16 @@ impl EditorState {
                 self.history.break_group();
                 self.moved()
             }
+            EditCommand::AddNextMatch => self.add_next_match(),
+            EditCommand::SkipToNextMatch => self.skip_to_next_match(),
+            EditCommand::SelectAllMatches => self.select_all_matches(),
+            EditCommand::AddCaretVertical { down } => self.add_caret_vertical(down),
+            EditCommand::ToggleCaret { at } => self.toggle_caret(at),
+            EditCommand::ColumnSelect { from, to } => self.column_select(from, to),
+            EditCommand::JumpToBracket => self.jump_to_bracket(),
+            EditCommand::Fold { folds } => self.fold(&folds),
+            EditCommand::Unfold { line } => self.unfold(line),
+            EditCommand::UnfoldAll => self.unfold_all(),
         }
     }
 
@@ -346,6 +428,7 @@ impl EditorState {
         let tab = self.config.tab_size;
         let page = self.page_lines as isize;
         let buffer = &self.buffer;
+        let rows = &self.rows;
         self.selections.map(|s| {
             let collapse = !extend && !s.is_empty();
             match motion {
@@ -369,7 +452,7 @@ impl EditorState {
                         Motion::PageUp => -page,
                         _ => page,
                     };
-                    let (head, goal) = motion::vertical(buffer, s.head, s.goal, delta, tab);
+                    let (head, goal) = rows.vertical(buffer, s.head, s.goal, delta, tab);
                     let mut moved = s.moved_to(head, extend);
                     moved.goal = Some(goal);
                     moved

@@ -61,6 +61,7 @@ fn node(
                 wrap: TextWrap::Clip,
                 max_lines: None,
                 runs: Vec::new(),
+                marks: Vec::new(),
             }),
             ..PaintContent::default()
         }
