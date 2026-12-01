@@ -27,6 +27,10 @@ pub enum KeyAction {
     Copy,
     /// Cut.
     Cut,
+    /// Paste: the clipboard is the host's to read, so the host asks for it
+    /// and answers with a paste of the text (the same paste the platform's
+    /// own shortcut delivers).
+    Paste,
     /// Leave the editor's raw keys (Escape with one caret and no bar open
     /// is still the editor's; the host decides).
     Escape,
@@ -230,6 +234,7 @@ impl Keymap {
         map.bind(KeyCode::Char('h'), CTRL, KeyAction::Replace);
         map.bind(KeyCode::Char('c'), CTRL, KeyAction::Copy);
         map.bind(KeyCode::Char('x'), CTRL, KeyAction::Cut);
+        map.bind(KeyCode::Char('v'), CTRL, KeyAction::Paste);
         map.bind(KeyCode::Escape, NONE, KeyAction::Escape);
         // Multiple cursors (US7).
         map.bind(
@@ -346,8 +351,10 @@ impl Keymap {
 
     /// Every binding, single keys and then two-key chords, as
     /// `(first key, key, modifiers, action)`: for a menu or a palette that
-    /// shows chords.
-    pub fn chord_bindings(
+    /// shows chords, and for a host that keeps its own rebindable chord
+    /// table and seeds it from here, so this table stays the one source of
+    /// the defaults.
+    pub fn bindings(
         &self,
     ) -> impl Iterator<Item = (Option<(KeyCode, Modifiers)>, KeyCode, Modifiers, &KeyAction)> {
         let single = self
@@ -364,24 +371,6 @@ impl Keymap {
     fn bind(&mut self, key: KeyCode, mods: Mods, action: KeyAction) {
         self.entries.retain(|(k, m, _)| !(*k == key && *m == mods));
         self.entries.push((key, mods, action));
-    }
-
-    /// Every binding in table order: the key, the modifiers held, and the
-    /// action. A host that keeps its own rebindable chord table seeds it
-    /// from here, so this table stays the one source of the defaults.
-    pub fn bindings(&self) -> impl Iterator<Item = (KeyCode, Modifiers, &KeyAction)> {
-        self.entries.iter().map(|(key, mods, action)| {
-            (
-                *key,
-                Modifiers {
-                    shift: mods.shift,
-                    ctrl: mods.ctrl,
-                    alt: mods.alt,
-                    ..Modifiers::NONE
-                },
-                action,
-            )
-        })
     }
 
     /// The action bound to `key` with exactly `modifiers`.
@@ -408,11 +397,15 @@ mod tests {
     fn bindings_are_the_table() {
         let map = Keymap::vs_code();
         let mut count = 0;
-        for (key, modifiers, action) in map.bindings() {
+        for (first, key, modifiers, action) in map.bindings() {
+            let pending = first.map(|(k, m)| match map.resolve(None, k, m) {
+                super::Lookup::Prefix(pending) => pending,
+                other => panic!("{k:?} {m:?} starts no chord: {other:?}"),
+            });
             assert_eq!(
-                map.lookup(key, modifiers),
-                Some(action),
-                "{key:?} {modifiers:?}"
+                map.resolve(pending, key, modifiers),
+                super::Lookup::Action(action),
+                "{first:?} {key:?} {modifiers:?}"
             );
             count += 1;
         }

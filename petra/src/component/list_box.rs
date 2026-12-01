@@ -49,7 +49,7 @@ use super::stack;
 use super::text::text;
 use super::tokens::{
     BORDER_STRONG, BORDER_SUBTLE, LAYER_HOVER, SHADOW_OVERLAY, SIZE_MD, SPACING_03, SPACING_05,
-    SPACING_07, SURFACE_RAISED, TEXT_FAINT, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT, t,
+    SPACING_07, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT, t,
 };
 use crate::geom::{Align as CrossAlign, Axis};
 use crate::tree::{
@@ -276,9 +276,6 @@ pub fn menu_item_with(
         let mut hint = text("shortcut", keys);
         hint.props.style = Some(t(TYPOGRAPHY_BODY_COMPACT));
         hint.props.tokens.insert("foreground".into(), t(TEXT_MUTED));
-        hint.props
-            .tokens
-            .insert("foreground@disabled".into(), t(TEXT_FAINT));
         trailing.push(hint);
     }
     if submenu {
@@ -385,14 +382,14 @@ fn row_caption(label: &str) -> ViewNode {
         .props
         .tokens
         .insert("foreground".into(), t(TEXT_PRIMARY));
-    // A disabled row's label fades to the faint ink, a full step below the
-    // muted shortcut, so the row reads unavailable at a glance. The row also
-    // leaves the focus tree and the hit test (`disabled`): colour is not the
-    // only channel.
+    // A disabled row's label takes the register's label ink
+    // (`contracts/disabled.md`), the shortcut's muted ink, so the row reads
+    // unavailable at a glance. The row also leaves the focus tree and the
+    // hit test (`disabled`): colour is not the only channel.
     caption
         .props
         .tokens
-        .insert("foreground@disabled".into(), t(TEXT_FAINT));
+        .insert("foreground@disabled".into(), t(TEXT_MUTED));
     caption.constraints.horizontal = AxisConstraint {
         min: None,
         max: None,
