@@ -128,4 +128,45 @@ pub enum EditCommand {
         /// The ranges, the last one primary.
         ranges: Vec<std::ops::Range<usize>>,
     },
+    /// Select the word at a lone caret, else add the next occurrence of the
+    /// primary's text as a new selection (Ctrl+D).
+    AddNextMatch,
+    /// Move the primary to the next occurrence instead (Ctrl+K Ctrl+D).
+    SkipToNextMatch,
+    /// Select every occurrence of the primary's text (Ctrl+Shift+L).
+    SelectAllMatches,
+    /// Add a caret one row above the topmost caret, or below the
+    /// bottommost (Ctrl+Alt+Up, Ctrl+Alt+Down).
+    AddCaretVertical {
+        /// Below, or above.
+        down: bool,
+    },
+    /// Add a caret at `at`, or drop the selection holding it (Ctrl+click).
+    ToggleCaret {
+        /// Where.
+        at: usize,
+    },
+    /// One selection per line over the same drawn columns, from
+    /// `(line, cells)` to `(line, cells)` (column select).
+    ColumnSelect {
+        /// Where the drag started.
+        from: (usize, usize),
+        /// Where it is now.
+        to: (usize, usize),
+    },
+    /// Jump each caret to the partner of the bracket beside it, or to the
+    /// closer of the pair around it (Ctrl+Shift+\\).
+    JumpToBracket,
+    /// Fold these regions.
+    Fold {
+        /// Header and last hidden line of each.
+        folds: Vec<super::rows::Fold>,
+    },
+    /// Open the folds headed at `line`, or hiding it.
+    Unfold {
+        /// The 0-based line.
+        line: usize,
+    },
+    /// Open every fold.
+    UnfoldAll,
 }

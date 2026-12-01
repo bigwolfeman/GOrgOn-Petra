@@ -36,8 +36,10 @@ pub use node::{
 // reached through; `props::Align`'s own doc comment says which is which.
 pub use props::{
     Align, Anchor, ClampRule, CollectionProps, ContainerRelative, ControlSize, Edge, Fit,
-    GridProps, GridSpan, InputPolicy, InsetRefs, Justify, Layer, NodeAnchor, Overflow, Props,
-    RunLink, ScrollIndicators, ScrollProps, StackProps, SurfaceProps, TextProps, TextRun, TextWrap,
+    GridProps, GridSpan, InputPolicy, InsetRefs, Justify, Layer, MarkShape, NodeAnchor, Overflow,
+    Props,
+    RunLink, ScrollIndicators, ScrollProps, StackProps, SurfaceProps, TextMark, TextProps, TextRun,
+    TextWrap,
     Tip, TrackSize, resolve_insets, resolve_spacing,
 };
 pub use text_cursor::{CursorMotion, TextCursor};

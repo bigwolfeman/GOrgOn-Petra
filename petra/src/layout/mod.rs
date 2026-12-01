@@ -27,8 +27,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::frame::placement::{
-    CaretPaint, PaintContent, PlacementList, PlacementSemantics, PlacementSink, TextPaint,
-    TextRunPaint,
+    CaretPaint, PaintContent, PlacementList, PlacementSemantics, PlacementSink, TextMarkPaint,
+    TextPaint, TextRunPaint,
 };
 use crate::geom::{Axis, Insets, Rect, Scale, Size};
 use crate::input::{Capture, TextSelection};
@@ -1373,6 +1373,9 @@ fn keep_in_view(
         }
     }
     text.text = shown;
+    // Marks were placed against the whole line; a head-cut line is a
+    // different string.
+    text.marks.clear();
     text.runs = runs;
 }
 
@@ -1437,6 +1440,11 @@ pub fn paint_content_of(node: &ViewNode) -> PaintContent {
     };
     PaintContent {
         text: text.map(|text| TextPaint {
+            marks: if own && node.kind == NodeKind::Text {
+                text_marks(&props.marks, &text)
+            } else {
+                Vec::new()
+            },
             text,
             style: props.style.as_ref().map(|t| t.as_str().to_owned()),
             // The walk writes the scale in force (`place_node`); a node
@@ -1509,6 +1517,32 @@ pub fn paint_content_of(node: &ViewNode) -> PaintContent {
         // authored: see `crate::layout::place`.
         caret: None,
     }
+}
+
+/// A `text` node's [`crate::tree::Props::marks`] against the string it
+/// paints: clamped to it, floored to `char` boundaries, and dropped when
+/// they mark nothing (an empty range that is not a caret).
+fn text_marks(marks: &[crate::tree::TextMark], painted: &str) -> Vec<TextMarkPaint> {
+    let floor = |at: usize| {
+        let mut at = at.min(painted.len());
+        while !painted.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    };
+    marks
+        .iter()
+        .filter_map(|mark| {
+            let start = floor(mark.start);
+            let end = floor(mark.end.max(mark.start));
+            let caret = mark.shape == crate::tree::MarkShape::Caret;
+            (caret || end > start).then(|| TextMarkPaint {
+                range: if caret { start..start } else { start..end },
+                shape: mark.shape,
+                token: mark.token.as_str().to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// An `input`'s or a `text` node's declared [`crate::tree::Props::cursor`]

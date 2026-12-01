@@ -22,7 +22,7 @@ use crate::tree::{KeyPath, ValidatedTree};
 pub use digest::{FrameDigest, canonical_decimal, hash_text};
 pub use placement::{
     CaretPaint, PaintContent, PaintState, Placement, PlacementList, PlacementSemantics,
-    PlacementSink, TextPaint, TextRunPaint,
+    PlacementSink, TextMarkPaint, TextPaint, TextRunPaint,
 };
 pub use reveal::{FocusTarget, Reveal, RevealAlign, RevealTarget, ScrollBy, ScrollRequest};
 pub use rounding::{DeviceRect, round_coord, round_rect};
