@@ -443,6 +443,30 @@ pub trait App: RowSource {
         None
     }
 
+    /// The window was asked to close: its close button, the window manager,
+    /// or a quit shortcut the platform owns. Answer `false` to keep the
+    /// window open; the host then cancels the close
+    /// (`egui::ViewportCommand::CancelClose`) on the same pass, and the
+    /// application asks its own question (unsaved work, say) and closes
+    /// later through [`App::close_request`].
+    ///
+    /// Asked on the pass whose input carries the request, after that input
+    /// is delivered. The default lets every close through.
+    fn close_requested(&mut self) -> bool {
+        true
+    }
+
+    /// Whether the application asks for its window to close now, taken and
+    /// cleared: an Exit command, or the answer to the question
+    /// [`App::close_requested`] held the window open for. Asked once per
+    /// pass after input; `true` sends `egui::ViewportCommand::Close`, which
+    /// raises a close request the application then lets through.
+    ///
+    /// The default asks for nothing.
+    fn close_request(&mut self) -> bool {
+        false
+    }
+
     /// A target the application wants a scroll to show, taken and cleared.
     ///
     /// Asked once per pass, right after input. The host resolves the request
@@ -2032,6 +2056,14 @@ impl<A: App> Host<A> {
         };
 
         let had_input = self.deliver_input(ctx);
+        // The window's close, after this pass's input so a press that
+        // answered a quit question closes on the pass that heard it.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.app.close_requested() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if self.app.close_request() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         // After the input, like the clipboard: a key handled this pass may be
         // the one that asked for the scroll. Resolved against the frame on
         // screen now, so a target already placed moves on this pass; one that

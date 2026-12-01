@@ -122,6 +122,19 @@ impl EditorState {
         &self.buffer
     }
 
+    /// Whether [`EditCommand::Undo`] has an edit to undo: a menu draws its
+    /// Undo row disabled when it does not.
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    /// Whether [`EditCommand::Redo`] has an undone edit to redo.
+    #[must_use]
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
     /// The selections.
     #[must_use]
     pub fn selections(&self) -> &Selections {

@@ -177,6 +177,24 @@ impl Keymap {
         self.entries.push((key, mods, action));
     }
 
+    /// Every binding in table order: the key, the modifiers held, and the
+    /// action. A host that keeps its own rebindable chord table seeds it
+    /// from here, so this table stays the one source of the defaults.
+    pub fn bindings(&self) -> impl Iterator<Item = (KeyCode, Modifiers, &KeyAction)> {
+        self.entries.iter().map(|(key, mods, action)| {
+            (
+                *key,
+                Modifiers {
+                    shift: mods.shift,
+                    ctrl: mods.ctrl,
+                    alt: mods.alt,
+                    ..Modifiers::NONE
+                },
+                action,
+            )
+        })
+    }
+
     /// The action bound to `key` with exactly `modifiers`.
     #[must_use]
     pub fn lookup(&self, key: KeyCode, modifiers: Modifiers) -> Option<&KeyAction> {
@@ -197,6 +215,23 @@ mod tests {
     use super::{KeyAction, Keymap};
     use crate::edit::command::{EditCommand, Motion};
     use crate::input::{KeyCode, Modifiers};
+
+    /// Every binding read back through [`Keymap::bindings`] looks up to
+    /// itself: the iterator is the table, not a copy of it.
+    #[test]
+    fn bindings_are_the_table() {
+        let map = Keymap::vs_code();
+        let mut count = 0;
+        for (key, modifiers, action) in map.bindings() {
+            assert_eq!(
+                map.lookup(key, modifiers),
+                Some(action),
+                "{key:?} {modifiers:?}"
+            );
+            count += 1;
+        }
+        assert!(count > 40, "the VS Code table has its rows: {count}");
+    }
 
     #[test]
     fn the_vs_code_table_maps_the_spec_chords() {

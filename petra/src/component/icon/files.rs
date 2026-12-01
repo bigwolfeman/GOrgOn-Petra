@@ -263,6 +263,18 @@ pub(super) fn view_off(s: f32, color: ColorRef) -> Vec<Command> {
     ]
 }
 
+/// `IconMark::View`: Carbon `view`, the open eye.
+pub(super) fn view(s: f32, color: ColorRef) -> Vec<Command> {
+    vec![
+        Command::Ellipse {
+            center: scaled(pt(16.0, 16.0), s),
+            radii: Size::new(14.0 * s, 10.0 * s),
+            paint: stroke(color.clone(), s),
+        },
+        ring(pt(16.0, 16.0), 5.0, s, color),
+    ]
+}
+
 /// `IconMark::FolderDashed`: Petra's `Folder` outline cut into dashes.
 pub(super) fn folder_dashed(s: f32, color: ColorRef) -> Vec<Command> {
     let paint = Paint::filled(color);

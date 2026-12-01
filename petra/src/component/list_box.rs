@@ -49,7 +49,7 @@ use super::stack;
 use super::text::text;
 use super::tokens::{
     BORDER_STRONG, BORDER_SUBTLE, LAYER_HOVER, SHADOW_OVERLAY, SIZE_MD, SPACING_03, SPACING_05,
-    SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT, t,
+    SPACING_07, SURFACE_RAISED, TEXT_FAINT, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT, t,
 };
 use crate::geom::{Align as CrossAlign, Axis};
 use crate::tree::{
@@ -276,6 +276,9 @@ pub fn menu_item_with(
         let mut hint = text("shortcut", keys);
         hint.props.style = Some(t(TYPOGRAPHY_BODY_COMPACT));
         hint.props.tokens.insert("foreground".into(), t(TEXT_MUTED));
+        hint.props
+            .tokens
+            .insert("foreground@disabled".into(), t(TEXT_FAINT));
         trailing.push(hint);
     }
     if submenu {
@@ -288,14 +291,16 @@ pub fn menu_item_with(
     // A text node answers its ink width as both min and max, so a
     // priority-1 label cannot grow and push the shortcut to the trailing
     // edge. Two groups plus SpaceBetween is the same split `edge_row`
-    // uses for a field value and its chevron.
+    // uses for a field value and its chevron. The groups keep a
+    // `spacing-07` gap, so a menu fitted to its rows never runs the longest
+    // label into its shortcut.
     let (children, justify, spacing) = if trailing.is_empty() {
         (leading, None, Some(SPACING_03))
     } else {
         (
             vec![cluster("run", leading), cluster("meta", trailing)],
             Some(Justify::SpaceBetween),
-            None,
+            Some(SPACING_07),
         )
     };
     let mut node = stack(key, Axis::Horizontal, spacing, children);
@@ -380,6 +385,14 @@ fn row_caption(label: &str) -> ViewNode {
         .props
         .tokens
         .insert("foreground".into(), t(TEXT_PRIMARY));
+    // A disabled row's label fades to the faint ink, a full step below the
+    // muted shortcut, so the row reads unavailable at a glance. The row also
+    // leaves the focus tree and the hit test (`disabled`): colour is not the
+    // only channel.
+    caption
+        .props
+        .tokens
+        .insert("foreground@disabled".into(), t(TEXT_FAINT));
     caption.constraints.horizontal = AxisConstraint {
         min: None,
         max: None,

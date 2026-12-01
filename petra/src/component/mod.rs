@@ -267,7 +267,10 @@ pub use menu_button::{
     menu_button_sm, menu_button_tertiary, menu_button_xs, overflow_menu, overflow_menu_lg,
     overflow_menu_sm, overflow_menu_xs,
 };
-pub use menubar::{menubar, menubar_top};
+pub use menubar::{
+    MENUBAR_MENU_MAX_INLINE, MENUBAR_STRIP_HEIGHT, menubar, menubar_menu, menubar_strip,
+    menubar_top,
+};
 pub use modal::{
     ModalSize, modal, modal_acknowledgment, modal_danger, modal_lg, modal_loading, modal_passive,
     modal_sm, modal_xs,
@@ -330,10 +333,11 @@ pub use structured_list::{
     structured_list_row_static, structured_list_sized, structured_list_weights_at,
 };
 pub use tabs::{
-    CHROME_ICON_TAB_WIDTH, DIRTY_MARK, DOCUMENT_TAB_HEIGHT, chrome_icon_tab, chrome_icon_tab_bar,
-    contained_tab, contained_tab_bar, contained_tab_lg, contained_tab_with_secondary,
-    contained_tab_xl, document_tab, document_tab_bar, document_tab_dirty, tab, tab_bar,
-    tab_with_icon, vertical_tab, vertical_tab_bar,
+    CHROME_ICON_TAB_WIDTH, DIRTY_MARK, DOCUMENT_TAB_CLOSE, DOCUMENT_TAB_HEIGHT, DOCUMENT_TAB_SLOT,
+    chrome_icon_tab, chrome_icon_tab_bar, contained_tab, contained_tab_bar, contained_tab_lg,
+    contained_tab_with_secondary, contained_tab_xl, document_tab, document_tab_bar,
+    document_tab_bar_with, document_tab_closable, document_tab_dirty, tab, tab_bar, tab_with_icon,
+    vertical_tab, vertical_tab_bar,
 };
 pub use tag::{
     COUNT_TAG_HEIGHT, dismissible_tag, selectable_tag, tag, tag_count, tag_lg, tag_operational,
