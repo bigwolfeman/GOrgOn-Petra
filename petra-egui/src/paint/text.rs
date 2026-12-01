@@ -165,6 +165,7 @@ pub(super) fn paint_text(
                 shapes += 1;
             }
         }
+        shapes += super::marks::paint_behind(painter, &text.marks, &galley, text_pos, env, report);
         let coverage = env
             .colors
             .coverage(COVERAGE_TOKEN)
@@ -203,6 +204,8 @@ pub(super) fn paint_text(
             painter.rect_filled(bar, 0.0, ink);
             shapes += 1;
         }
+        shapes +=
+            super::marks::paint_over(painter, &text.marks, &galley, text_pos, rect, env, report);
         // The underline is a strip one snapped unit deep under each row,
         // as wide as that row's glyphs, in the slot's own colour rather
         // than the text's: Carbon's link underline is `currentColor`, but a
