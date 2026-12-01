@@ -37,6 +37,7 @@
 //! a run, not a mark).
 
 pub mod decor;
+pub mod minimap;
 
 use std::sync::Arc;
 
@@ -65,6 +66,9 @@ pub const FRAME_KEY: &str = "code-frame";
 
 /// The key of the overview ruler canvas.
 pub const OVERVIEW_KEY: &str = "overview";
+
+/// The key of the minimap lane ([`code_view_with_lanes`]).
+pub const MINIMAP_KEY: &str = "minimap";
 
 /// The key of the virtualized row list.
 pub const LINES_KEY: &str = "lines";
@@ -393,11 +397,56 @@ pub fn code_view(
 /// [`FRAME_KEY`]. The scroll keeps its key, one level down.
 #[must_use]
 pub fn code_view_with_overview(view: ViewNode, overview: Arc<DrawList>) -> ViewNode {
+    code_view_with_lanes(view, None, overview)
+}
+
+/// `view` with the minimap (`minimap`, from [`minimap::raster`]; `None`
+/// for none) and the overview ruler at its right edge, in that order, as
+/// VS Code stands them. The minimap's picture is drawn at one cell per
+/// logical pixel from the lane's top, so the cells stay square.
+#[must_use]
+pub fn code_view_with_lanes(
+    view: ViewNode,
+    minimap: Option<Arc<crate::tree::Raster>>,
+    overview: Arc<DrawList>,
+) -> ViewNode {
     let mut ruler = lane(OVERVIEW_KEY, overview, OVERVIEW_WIDTH);
     ruler.props.tokens.insert("background".into(), t(GROUND));
-    let mut frame = flush(FRAME_KEY, Axis::Horizontal, vec![view, ruler]);
+    let mut children = vec![view];
+    if let Some(raster) = minimap {
+        children.push(minimap_lane(raster));
+    }
+    children.push(ruler);
+    let mut frame = flush(FRAME_KEY, Axis::Horizontal, children);
     frame.props.tokens.insert("background".into(), t(GROUND));
     frame
+}
+
+/// The minimap lane: a column [`minimap::MINIMAP_WIDTH`] wide holding the
+/// picture at its own size, top-aligned.
+fn minimap_lane(raster: Arc<crate::tree::Raster>) -> ViewNode {
+    let (w, h) = (raster.width() as f32, raster.height() as f32);
+    let fixed = |v: f32| AxisConstraint {
+        min: Some(v),
+        max: Some(v),
+        priority: 0,
+    };
+    let picture = ViewNode::new(NodeKind::Canvas, "picture")
+        .with_props(Props {
+            raster: Some(raster),
+            ..Props::default()
+        })
+        .with_constraints(Constraints {
+            horizontal: fixed(w),
+            vertical: fixed(h),
+        });
+    let mut column = stack(MINIMAP_KEY, Axis::Vertical, None, vec![picture]);
+    column.props.align = Some(Align::Start);
+    column.props.tokens.insert("background".into(), t(GROUND));
+    column.with_constraints(Constraints {
+        horizontal: fixed(minimap::MINIMAP_WIDTH),
+        vertical: AxisConstraint::default(),
+    })
 }
 
 /// `view` in the frame keyed [`FRAME_KEY`] with no ruler: a read-only text
@@ -504,6 +553,19 @@ pub fn overview_at(frame: &PetrifiedFrame, source: &str, pos: Point) -> Option<f
     let ruler = frame.placement(&format!("{frame_id}/{OVERVIEW_KEY}"))?;
     (ruler.rect.contains(pos) && ruler.rect.h > 0.0)
         .then(|| ((pos.y - ruler.rect.y) / ruler.rect.h).clamp(0.0, 1.0))
+}
+
+/// Where on the minimap `pos` is, in visual rows from the lane's top
+/// (fractional), when the pointer is on the minimap of the view whose rows
+/// come from `source`.
+#[must_use]
+pub fn minimap_at(frame: &PetrifiedFrame, source: &str, pos: Point) -> Option<f32> {
+    let view = view_id(frame, source)?;
+    let frame_id = view.strip_suffix(&format!("/{CODE_KEY}"))?;
+    let lane = frame.placement(&format!("{frame_id}/{MINIMAP_KEY}"))?;
+    lane.rect
+        .contains(pos)
+        .then(|| (pos.y - lane.rect.y) / minimap::ROW_CELLS as f32)
 }
 
 /// One monospace cell's width in `frame`: the ruler's placed text width over

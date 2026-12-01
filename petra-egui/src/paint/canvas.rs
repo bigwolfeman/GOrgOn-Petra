@@ -15,6 +15,27 @@ pub(super) fn paint_canvas_node(
 ) -> usize {
     let mut shapes = 0_usize;
 
+    // The raster first, so the list draws over it. Its cells are in the
+    // digest; a palette token the theme lacks draws nothing and is named.
+    if let Some(raster) = &content.raster {
+        let ink = crate::draw::Ink::new(
+            env.colors,
+            &content.tokens,
+            gorgon_petra::token::DerivedState::of(&placement.semantics),
+        );
+        let missing = crate::raster::paint_raster(
+            painter,
+            raster,
+            crate::draw::snapped(placement.rect, env.scale),
+            |t| ink.token(t),
+        );
+        for token in missing {
+            report.undrawn.insert(format!("raster:{token}"));
+        }
+        report.rasters += 1;
+        shapes += 1;
+    }
+
     if let Some(list) = &content.canvas {
         // A canvas is drawn by the engine, not by a host painter, which is
         // the whole reason it is a second node kind rather than a mode of

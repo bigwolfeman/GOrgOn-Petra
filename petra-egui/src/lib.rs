@@ -40,6 +40,7 @@ pub mod inject;
 pub mod input;
 pub mod paint;
 pub mod profile;
+pub mod raster;
 #[cfg(not(target_arch = "wasm32"))]
 mod scene_cache;
 pub mod schedule;

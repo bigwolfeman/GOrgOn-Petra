@@ -1490,6 +1490,10 @@ pub fn paint_content_of(node: &ViewNode) -> PaintContent {
             NodeKind::Canvas => props.canvas.clone(),
             _ => None,
         },
+        raster: match node.kind {
+            NodeKind::Canvas => props.raster.clone(),
+            _ => None,
+        },
         // Verbatim, and from every kind rather than from `Canvas` alone: the
         // question this answers is "what does a reader take when there is no
         // text here", and a future drawn mark on some other kind has the same

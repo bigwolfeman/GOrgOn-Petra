@@ -1321,6 +1321,12 @@ pub struct Props {
     /// `NodeKind::Canvas` alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub canvas: Option<std::sync::Arc<crate::draw::DrawList>>,
+    /// An indexed-colour picture a `canvas` draws scaled into its rect,
+    /// under its draw list. See [`crate::tree::Raster`]: one texture for a
+    /// picture of any size, where a draw list would pass its command bound.
+    /// Read for `NodeKind::Canvas` alone, like [`Props::canvas`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raster: Option<std::sync::Arc<crate::tree::Raster>>,
     /// The Markdown this node's picture stands for, when a reader copies it.
     ///
     /// A node that draws a mark in place of a character has no text for the
