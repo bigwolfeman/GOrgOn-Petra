@@ -361,6 +361,7 @@ pub fn hash_paint_content(content: &PaintContent) -> u64 {
             wrap,
             max_lines,
             runs,
+            marks,
         }) => {
             w.bool(true);
             w.text(text);
@@ -436,6 +437,20 @@ pub fn hash_paint_content(content: &PaintContent) -> u64 {
             if *scale != Scale::ONE {
                 w.text("text-scale");
                 w.decimal(scale.factor());
+            }
+            // Marks around the glyphs (bands, frames, under-lines, carets)
+            // are picture changes on the same terms: written only for a
+            // text that has one, last, so every frame without a mark keeps
+            // its digest. The shape goes in by wire name, not discriminant.
+            if !marks.is_empty() {
+                w.text("text-marks");
+                w.u64(marks.len() as u64);
+                for mark in marks {
+                    w.u64(mark.range.start as u64);
+                    w.u64(mark.range.end as u64);
+                    w.text(mark.shape.as_str());
+                    w.text(&mark.token);
+                }
             }
         }
         None => w.bool(false),
@@ -1522,6 +1537,7 @@ mod tests {
                 wrap: TextWrap::Ellipsis,
                 max_lines: Some(2),
                 runs: Vec::new(),
+                marks: Vec::new(),
             }),
             image: Some("logo.png".into()),
             custom: Some("sparkline".into()),
@@ -2209,6 +2225,7 @@ mod tests {
                 wrap: TextWrap::Wrap,
                 max_lines: None,
                 runs: Vec::new(),
+                marks: Vec::new(),
             }),
             image: None,
             custom: None,

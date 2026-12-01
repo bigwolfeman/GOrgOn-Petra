@@ -354,6 +354,23 @@ pub struct TextPaint {
     /// the value would colour the wrong bytes of it. Dropping them there is
     /// the only reading that cannot lie.
     pub runs: Vec<TextRunPaint>,
+    /// Marks drawn around stretches of [`TextPaint::text`]
+    /// ([`crate::tree::TextMark`]), clamped to it and floored to `char`
+    /// boundaries. Empty whenever [`TextPaint::runs`] is, for the same
+    /// reason: they were placed against the node's own text.
+    pub marks: Vec<TextMarkPaint>,
+}
+
+/// One [`crate::tree::TextMark`] as the frame carries it: the token name
+/// flattened to a string, as [`TextRunPaint`] flattens its own.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TextMarkPaint {
+    /// The marked bytes of the parent's `text`; empty for a caret.
+    pub range: Range<usize>,
+    /// What is drawn.
+    pub shape: crate::tree::MarkShape,
+    /// The ink token.
+    pub token: String,
 }
 
 /// One coloured stretch of a [`TextPaint`], as the frame carries it.
@@ -1334,6 +1351,7 @@ mod tests {
             wrap: TextWrap::Wrap,
             max_lines: None,
             runs: Vec::new(),
+            marks: Vec::new(),
         };
         let mut tokens = BTreeMap::new();
         tokens.insert("background".to_owned(), "surface.raised".to_owned());
@@ -1440,6 +1458,7 @@ mod tests {
                 wrap: TextWrap::Wrap,
                 max_lines: None,
                 runs: Vec::new(),
+                marks: Vec::new(),
             }),
             ..PaintContent::default()
         };

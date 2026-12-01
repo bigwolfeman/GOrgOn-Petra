@@ -34,6 +34,42 @@ pub enum KeyAction {
     /// Leave the editor's raw keys (Escape with one caret and no bar open
     /// is still the editor's; the host decides).
     Escape,
+    /// Fold or unfold: the host knows the fold ranges (a syntax tree, or
+    /// indentation), so it turns these into [`EditCommand::Fold`] and
+    /// friends.
+    Fold(FoldAction),
+}
+
+/// A fold request the host resolves against its fold ranges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FoldAction {
+    /// Fold the innermost foldable region at the primary caret
+    /// (Ctrl+Shift+[).
+    Fold,
+    /// Unfold at the primary caret (Ctrl+Shift+]).
+    Unfold,
+    /// Fold every foldable region (Ctrl+K 0).
+    FoldAll,
+    /// Unfold everything (Ctrl+K Ctrl+J).
+    UnfoldAll,
+}
+
+/// The first key of a two-key chord, held until the second arrives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Pending {
+    key: KeyCode,
+    mods: Mods,
+}
+
+/// What a key means in the light of a pending first key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lookup<'a> {
+    /// A whole chord: do this.
+    Action(&'a KeyAction),
+    /// The first key of a two-key chord: hold it and wait for the second.
+    Prefix(Pending),
+    /// Bound to nothing (a pending first key is dropped with it).
+    Unbound,
 }
 
 /// The modifier combination of a binding, matched exactly.
@@ -42,6 +78,25 @@ struct Mods {
     shift: bool,
     ctrl: bool,
     alt: bool,
+}
+
+impl Mods {
+    fn modifiers(self) -> Modifiers {
+        Modifiers {
+            shift: self.shift,
+            ctrl: self.ctrl,
+            alt: self.alt,
+            ..Modifiers::NONE
+        }
+    }
+}
+
+/// Letters compare without case: a host may send `L` for Ctrl+Shift+L.
+fn normal(key: KeyCode) -> KeyCode {
+    match key {
+        KeyCode::Char(c) => KeyCode::Char(c.to_ascii_lowercase()),
+        other => other,
+    }
 }
 
 impl From<Modifiers> for Mods {
@@ -59,6 +114,8 @@ impl From<Modifiers> for Mods {
 #[derive(Clone, Debug, Default)]
 pub struct Keymap {
     entries: Vec<(KeyCode, Mods, KeyAction)>,
+    /// Two-key chords: first key, then second key, then the action.
+    sequences: Vec<(Pending, KeyCode, Mods, KeyAction)>,
 }
 
 const NONE: Mods = Mods {
@@ -89,6 +146,11 @@ const ALT: Mods = Mods {
 const SHIFT_ALT: Mods = Mods {
     shift: true,
     ctrl: false,
+    alt: true,
+};
+const CTRL_ALT: Mods = Mods {
+    shift: false,
+    ctrl: true,
     alt: true,
 };
 
@@ -174,7 +236,136 @@ impl Keymap {
         map.bind(KeyCode::Char('x'), CTRL, KeyAction::Cut);
         map.bind(KeyCode::Char('v'), CTRL, KeyAction::Paste);
         map.bind(KeyCode::Escape, NONE, KeyAction::Escape);
+        // Multiple cursors (US7).
+        map.bind(
+            KeyCode::Char('d'),
+            CTRL,
+            KeyAction::Edit(EditCommand::AddNextMatch),
+        );
+        map.bind(
+            KeyCode::Char('l'),
+            CTRL_SHIFT,
+            KeyAction::Edit(EditCommand::SelectAllMatches),
+        );
+        map.bind(
+            KeyCode::Up,
+            CTRL_ALT,
+            KeyAction::Edit(EditCommand::AddCaretVertical { down: false }),
+        );
+        map.bind(
+            KeyCode::Down,
+            CTRL_ALT,
+            KeyAction::Edit(EditCommand::AddCaretVertical { down: true }),
+        );
+        // A host delivers Shift+\ as `|` and Shift+[ as `{` (logical keys);
+        // both spellings are bound so either kind of host reaches them.
+        for c in ['\\', '|'] {
+            map.bind(
+                KeyCode::Char(c),
+                CTRL_SHIFT,
+                KeyAction::Edit(EditCommand::JumpToBracket),
+            );
+        }
+        for c in ['[', '{'] {
+            map.bind(
+                KeyCode::Char(c),
+                CTRL_SHIFT,
+                KeyAction::Fold(FoldAction::Fold),
+            );
+        }
+        for c in [']', '}'] {
+            map.bind(
+                KeyCode::Char(c),
+                CTRL_SHIFT,
+                KeyAction::Fold(FoldAction::Unfold),
+            );
+        }
+        let k = Pending {
+            key: KeyCode::Char('k'),
+            mods: CTRL,
+        };
+        map.bind_after(
+            k,
+            KeyCode::Char('d'),
+            CTRL,
+            KeyAction::Edit(EditCommand::SkipToNextMatch),
+        );
+        // VS Code's fold-all is Ctrl+K Ctrl+0, but Ctrl+0 is the shell's
+        // text-size reset and never reaches the editor; Ctrl+K then a bare 0
+        // is the nearest free chord.
+        map.bind_after(
+            k,
+            KeyCode::Char('0'),
+            NONE,
+            KeyAction::Fold(FoldAction::FoldAll),
+        );
+        map.bind_after(
+            k,
+            KeyCode::Char('0'),
+            CTRL,
+            KeyAction::Fold(FoldAction::FoldAll),
+        );
+        map.bind_after(
+            k,
+            KeyCode::Char('j'),
+            CTRL,
+            KeyAction::Fold(FoldAction::UnfoldAll),
+        );
         map
+    }
+
+    fn bind_after(&mut self, first: Pending, key: KeyCode, mods: Mods, action: KeyAction) {
+        self.sequences
+            .retain(|(p, k, m, _)| !(*p == first && *k == key && *m == mods));
+        self.sequences.push((first, key, mods, action));
+    }
+
+    /// What `key` with exactly `modifiers` means after `pending` (the first
+    /// key of a two-key chord, or `None`).
+    #[must_use]
+    pub fn resolve(
+        &self,
+        pending: Option<Pending>,
+        key: KeyCode,
+        modifiers: Modifiers,
+    ) -> Lookup<'_> {
+        let mods = Mods::from(modifiers);
+        let key = normal(key);
+        if let Some(first) = pending {
+            return self
+                .sequences
+                .iter()
+                .find(|(p, k, m, _)| *p == first && *k == key && *m == mods)
+                .map_or(Lookup::Unbound, |(_, _, _, a)| Lookup::Action(a));
+        }
+        if self
+            .sequences
+            .iter()
+            .any(|(p, ..)| p.key == key && p.mods == mods)
+        {
+            return Lookup::Prefix(Pending { key, mods });
+        }
+        self.lookup(key, modifiers)
+            .map_or(Lookup::Unbound, Lookup::Action)
+    }
+
+    /// Every binding, single keys and then two-key chords, as
+    /// `(first key, key, modifiers, action)`: for a menu or a palette that
+    /// shows chords, and for a host that keeps its own rebindable chord
+    /// table and seeds it from here, so this table stays the one source of
+    /// the defaults.
+    pub fn bindings(
+        &self,
+    ) -> impl Iterator<Item = (Option<(KeyCode, Modifiers)>, KeyCode, Modifiers, &KeyAction)> {
+        let single = self
+            .entries
+            .iter()
+            .map(|(k, m, a)| (None, *k, m.modifiers(), a));
+        let double = self
+            .sequences
+            .iter()
+            .map(|(p, k, m, a)| (Some((p.key, p.mods.modifiers())), *k, m.modifiers(), a));
+        single.chain(double)
     }
 
     fn bind(&mut self, key: KeyCode, mods: Mods, action: KeyAction) {
@@ -182,32 +373,11 @@ impl Keymap {
         self.entries.push((key, mods, action));
     }
 
-    /// Every binding in table order: the key, the modifiers held, and the
-    /// action. A host that keeps its own rebindable chord table seeds it
-    /// from here, so this table stays the one source of the defaults.
-    pub fn bindings(&self) -> impl Iterator<Item = (KeyCode, Modifiers, &KeyAction)> {
-        self.entries.iter().map(|(key, mods, action)| {
-            (
-                *key,
-                Modifiers {
-                    shift: mods.shift,
-                    ctrl: mods.ctrl,
-                    alt: mods.alt,
-                    ..Modifiers::NONE
-                },
-                action,
-            )
-        })
-    }
-
     /// The action bound to `key` with exactly `modifiers`.
     #[must_use]
     pub fn lookup(&self, key: KeyCode, modifiers: Modifiers) -> Option<&KeyAction> {
         let mods = Mods::from(modifiers);
-        let key = match key {
-            KeyCode::Char(c) => KeyCode::Char(c.to_ascii_lowercase()),
-            other => other,
-        };
+        let key = normal(key);
         self.entries
             .iter()
             .find(|(k, m, _)| *k == key && *m == mods)
@@ -227,11 +397,15 @@ mod tests {
     fn bindings_are_the_table() {
         let map = Keymap::vs_code();
         let mut count = 0;
-        for (key, modifiers, action) in map.bindings() {
+        for (first, key, modifiers, action) in map.bindings() {
+            let pending = first.map(|(k, m)| match map.resolve(None, k, m) {
+                super::Lookup::Prefix(pending) => pending,
+                other => panic!("{k:?} {m:?} starts no chord: {other:?}"),
+            });
             assert_eq!(
-                map.lookup(key, modifiers),
-                Some(action),
-                "{key:?} {modifiers:?}"
+                map.resolve(pending, key, modifiers),
+                super::Lookup::Action(action),
+                "{first:?} {key:?} {modifiers:?}"
             );
             count += 1;
         }
@@ -265,6 +439,47 @@ mod tests {
         assert_eq!(
             map.lookup(KeyCode::Tab, Modifiers::NONE),
             Some(&KeyAction::Edit(EditCommand::Indent))
+        );
+    }
+
+    #[test]
+    fn two_key_chords_wait_for_their_second_key() {
+        use super::{FoldAction, Lookup};
+        let map = Keymap::vs_code();
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        };
+        let Lookup::Prefix(k) = map.resolve(None, KeyCode::Char('k'), ctrl) else {
+            panic!("Ctrl+K starts a chord");
+        };
+        assert_eq!(
+            map.resolve(Some(k), KeyCode::Char('d'), ctrl),
+            Lookup::Action(&KeyAction::Edit(EditCommand::SkipToNextMatch))
+        );
+        assert_eq!(
+            map.resolve(Some(k), KeyCode::Char('0'), Modifiers::NONE),
+            Lookup::Action(&KeyAction::Fold(FoldAction::FoldAll))
+        );
+        assert_eq!(
+            map.resolve(Some(k), KeyCode::Char('q'), ctrl),
+            Lookup::Unbound
+        );
+        assert_eq!(
+            map.resolve(None, KeyCode::Char('d'), ctrl),
+            Lookup::Action(&KeyAction::Edit(EditCommand::AddNextMatch))
+        );
+        let ctrl_shift = Modifiers {
+            shift: true,
+            ..ctrl
+        };
+        assert_eq!(
+            map.resolve(None, KeyCode::Char('|'), ctrl_shift),
+            Lookup::Action(&KeyAction::Edit(EditCommand::JumpToBracket))
+        );
+        assert_eq!(
+            map.resolve(None, KeyCode::Char('{'), ctrl_shift),
+            Lookup::Action(&KeyAction::Fold(FoldAction::Fold))
         );
     }
 }

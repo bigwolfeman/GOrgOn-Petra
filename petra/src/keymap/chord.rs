@@ -184,7 +184,7 @@ impl fmt::Display for Chord {
 }
 
 /// The words a person reads for each modifier, in the canonical order.
-const MODIFIER_WORDS: [(&str, fn(Modifiers) -> bool); 4] = [
+const MODIFIER_WORDS: [ModifierPrefix; 4] = [
     ("Ctrl", |m| m.ctrl),
     ("Shift", |m| m.shift),
     ("Alt", |m| m.alt),

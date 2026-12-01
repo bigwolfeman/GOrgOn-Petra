@@ -169,6 +169,110 @@ pub struct RunLink {
     pub target: Option<String>,
 }
 
+/// A mark drawn over a stretch of a text node, around its glyphs rather
+/// than in them: a code view's decorations (spec 006) and anything else that
+/// marks text it does not recolour.
+///
+/// A [`TextRun`] tiles the text and says how each byte is inked; marks
+/// overlap freely and say what is drawn *around* bytes: a band behind them,
+/// a frame round them, a line under them, or a caret bar at one edge. Many
+/// can cover one byte (an error squiggle under a word inside a find match
+/// beside a second caret), which a run list cannot say without cutting
+/// itself into every intersection.
+///
+/// **Paint only.** No mark moves a glyph, so marks never reach measurement.
+/// `start` and `end` are byte offsets into the node's own text; the engine
+/// clamps them to the string and floors them to a `char` boundary
+/// ([`crate::frame::PaintContent`]'s text carries the clamped list), so a
+/// mark left behind by a shorter string draws at the end instead of
+/// panicking. An empty range draws only as a [`MarkShape::Caret`].
+///
+/// Every shape is a shape first and a colour second (U-05): the token picks
+/// the ink, and two marks that mean different things differ by
+/// [`MarkShape`], never by hue alone.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextMark {
+    /// First marked byte.
+    pub start: usize,
+    /// One past the last marked byte; equal to `start` for a caret.
+    pub end: usize,
+    /// What is drawn.
+    pub shape: MarkShape,
+    /// The ink, a colour token.
+    pub token: TokenName,
+}
+
+impl TextMark {
+    /// A mark of `shape` over `range` in `token`.
+    #[must_use]
+    pub fn new(range: std::ops::Range<usize>, shape: MarkShape, token: TokenName) -> Self {
+        Self {
+            start: range.start,
+            end: range.end,
+            shape,
+            token,
+        }
+    }
+
+    /// The marked byte range.
+    #[must_use]
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.start..self.end
+    }
+}
+
+/// How a [`TextMark`] draws. The order here is paint order: bands go behind
+/// the glyphs, everything else over them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MarkShape {
+    /// A band behind the glyphs, the full height of each row the range
+    /// crosses (a word highlight, a find match).
+    Band,
+    /// A one-unit outline round the glyphs, the full height of the row (a
+    /// bracket pair, the current find match).
+    Frame,
+    /// A zigzag line under the glyphs (an error).
+    Squiggle,
+    /// A dashed line under the glyphs (a warning).
+    Dashed,
+    /// A dotted line under the glyphs (information, a hint).
+    Dotted,
+    /// A solid line under the glyphs.
+    Rule,
+    /// A caret bar at `start`, the full height of its row (a second caret).
+    Caret,
+    /// A faint one-unit rule at `start`'s edge, the full height of the row,
+    /// behind the glyphs (an indent guide).
+    Guide,
+    /// A small centred dot in every glyph cell of the range, over the
+    /// glyphs (rendered whitespace: spaces).
+    Dots,
+    /// A thin arrow across the range, over the glyphs (rendered
+    /// whitespace: a tab drawn as the spaces to its stop).
+    Arrow,
+}
+
+impl MarkShape {
+    /// The shape's wire name, which is what the frame digest hashes.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Band => "band",
+            Self::Frame => "frame",
+            Self::Squiggle => "squiggle",
+            Self::Dashed => "dashed",
+            Self::Dotted => "dotted",
+            Self::Rule => "rule",
+            Self::Caret => "caret",
+            Self::Guide => "guide",
+            Self::Dots => "dots",
+            Self::Arrow => "arrow",
+        }
+    }
+}
+
 /// How a text node handles content it cannot fit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -1149,6 +1253,11 @@ pub struct Props {
     /// kind.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<crate::tree::TextCursor>,
+    /// Marks drawn around stretches of a `text` node's [`Self::text`]
+    /// ([`TextMark`]): bands, frames, under-lines and extra carets. Paint
+    /// only. Ignored on every other kind.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<TextMark>,
     /// Surface layer for `surface`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layer: Option<Layer>,
