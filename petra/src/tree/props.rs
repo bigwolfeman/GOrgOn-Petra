@@ -1544,6 +1544,25 @@ pub enum ScrollIndicators {
     /// of tabs, where a thumb would sit on the selected tab's underline and
     /// a clipped label gave no sign that more lay past it.
     Buttons,
+    /// Draw the cross thumb of a two-axis scroll, and no thumb along its
+    /// axis. For a port that shows its position along the axis itself: an
+    /// editor whose overview ruler is its scrollbar, standing past a
+    /// minimap, as VS Code's is.
+    CrossOnly,
+}
+
+impl ScrollIndicators {
+    /// Whether the thumb along the scrolling axis may draw.
+    #[must_use]
+    pub fn main_thumb(self) -> bool {
+        self == Self::Automatic
+    }
+
+    /// Whether the cross thumb of a two-axis scroll may draw.
+    #[must_use]
+    pub fn cross_thumb(self) -> bool {
+        matches!(self, Self::Automatic | Self::CrossOnly)
+    }
 }
 
 /// Resolved `collection` parameters.

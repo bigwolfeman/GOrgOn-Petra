@@ -419,6 +419,11 @@ pub fn code_view_with_overview(view: ViewNode, overview: Arc<DrawList>) -> ViewN
 /// them. `None` leaves a part out. The minimap's picture is drawn at one
 /// cell per logical pixel from the lane's top, so the cells stay square.
 ///
+/// With a minimap the scroll draws no thumb along its axis
+/// ([`crate::tree::ScrollIndicators::CrossOnly`]): the overview ruler past
+/// the minimap is the scrollbar, VS Code's order of code, minimap,
+/// scrollbar. Without one the scroll keeps its thumb beside the ruler.
+///
 /// The scroll stands in an overlay keyed [`VIEW_HOST_KEY`], with the strip
 /// over it when there is one. The overlay is there with or without a strip,
 /// so the scroll's path (`code-frame/view-host/code`) never moves and focus
@@ -426,13 +431,16 @@ pub fn code_view_with_overview(view: ViewNode, overview: Arc<DrawList>) -> ViewN
 /// interaction, so a wheel over it still reaches the scroll under it.
 #[must_use]
 pub fn code_view_with_lanes(
-    view: ViewNode,
+    mut view: ViewNode,
     sticky: Option<ViewNode>,
     minimap: Option<Arc<crate::tree::Raster>>,
     overview: Arc<DrawList>,
 ) -> ViewNode {
     let mut ruler = lane(OVERVIEW_KEY, overview, OVERVIEW_WIDTH);
     ruler.props.tokens.insert("background".into(), t(GROUND));
+    if minimap.is_some() && view.kind == NodeKind::Scroll {
+        view.props.indicators = Some(crate::tree::ScrollIndicators::CrossOnly);
+    }
     let mut children = vec![view_host(view, sticky)];
     if let Some(raster) = minimap {
         children.push(minimap_lane(raster));
@@ -675,6 +683,17 @@ pub fn overview_at(frame: &PetrifiedFrame, source: &str, pos: Point) -> Option<f
     let ruler = frame.placement(&format!("{frame_id}/{OVERVIEW_KEY}"))?;
     (ruler.rect.contains(pos) && ruler.rect.h > 0.0)
         .then(|| ((pos.y - ruler.rect.y) / ruler.rect.h).clamp(0.0, 1.0))
+}
+
+/// Where `pos` is along the overview ruler of the view whose rows come from
+/// `source`, as a fraction of its height clamped to `0..=1`, wherever the
+/// pointer is across: a scrollbar drag that leaves the ruler keeps going.
+#[must_use]
+pub fn overview_fraction(frame: &PetrifiedFrame, source: &str, pos: Point) -> Option<f32> {
+    let view = view_id(frame, source)?;
+    let frame_id = frame_of(&view)?;
+    let ruler = frame.placement(&format!("{frame_id}/{OVERVIEW_KEY}"))?;
+    (ruler.rect.h > 0.0).then(|| ((pos.y - ruler.rect.y) / ruler.rect.h).clamp(0.0, 1.0))
 }
 
 /// Where on the minimap `pos` is, in visual rows from the lane's top
