@@ -23,6 +23,16 @@ pub enum KeyAction {
     Find,
     /// Open find and replace.
     Replace,
+    /// Scroll the view one line down (Ctrl+Down) or up (Ctrl+Up), the
+    /// carets left where they are: the host owns the scroll.
+    ScrollLine {
+        /// Down, or up.
+        down: bool,
+    },
+    /// Go to the next match of find (F3), opening find when it is closed.
+    FindNext,
+    /// Go to the previous match of find (Shift+F3).
+    FindPrevious,
     /// Copy: the host also owns the clipboard, so it hears about it.
     Copy,
     /// Cut.
@@ -219,6 +229,11 @@ impl Keymap {
             ),
             (KeyCode::Char('k'), CTRL_SHIFT, EditCommand::DeleteLines),
             (KeyCode::Char('/'), CTRL, EditCommand::ToggleLineComment),
+            (KeyCode::Char('l'), CTRL, EditCommand::ExpandLineSelection),
+            (KeyCode::Enter, CTRL, EditCommand::InsertLine { above: false }),
+            (KeyCode::Enter, CTRL_SHIFT, EditCommand::InsertLine { above: true }),
+            (KeyCode::Char('a'), CTRL_SHIFT, EditCommand::ToggleBlockComment),
+            (KeyCode::Char('u'), CTRL, EditCommand::CursorUndo),
             (KeyCode::Char(']'), CTRL, EditCommand::IndentLines),
             (KeyCode::Char('['), CTRL, EditCommand::Outdent),
         ];
@@ -228,6 +243,10 @@ impl Keymap {
         map.bind(KeyCode::Char('s'), CTRL, KeyAction::Save);
         map.bind(KeyCode::Char('f'), CTRL, KeyAction::Find);
         map.bind(KeyCode::Char('h'), CTRL, KeyAction::Replace);
+        map.bind(KeyCode::Function(3), NONE, KeyAction::FindNext);
+        map.bind(KeyCode::Up, CTRL, KeyAction::ScrollLine { down: false });
+        map.bind(KeyCode::Down, CTRL, KeyAction::ScrollLine { down: true });
+        map.bind(KeyCode::Function(3), SHIFT, KeyAction::FindPrevious);
         map.bind(KeyCode::Char('c'), CTRL, KeyAction::Copy);
         map.bind(KeyCode::Char('x'), CTRL, KeyAction::Cut);
         map.bind(KeyCode::Escape, NONE, KeyAction::Escape);

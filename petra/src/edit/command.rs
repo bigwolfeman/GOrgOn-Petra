@@ -169,4 +169,39 @@ pub enum EditCommand {
     },
     /// Open every fold.
     UnfoldAll,
+    /// Grow each selection to its whole lines, or by the next line when it
+    /// already is whole lines (Ctrl+L).
+    ExpandLineSelection,
+    /// A new line below each caret's line (Ctrl+Enter), or above it
+    /// (Ctrl+Shift+Enter), indented as that line is.
+    InsertLine {
+        /// Above, or below.
+        above: bool,
+    },
+    /// Change the case of each selection, or of the word at a bare caret.
+    TransformCase(CaseTransform),
+    /// Sort the selected lines by their text.
+    SortLines {
+        /// Z to A, or A to Z.
+        descending: bool,
+    },
+    /// Join the selected lines, or a line and the next, with one space.
+    JoinLines,
+    /// Wrap each selection in the language's block comment, or unwrap it
+    /// (Ctrl+Shift+A).
+    ToggleBlockComment,
+    /// Put the carets back where they were before the last caret move
+    /// (Ctrl+U).
+    CursorUndo,
+}
+
+/// The case [`EditCommand::TransformCase`] changes text to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CaseTransform {
+    /// All upper case.
+    Upper,
+    /// All lower case.
+    Lower,
+    /// The first letter of each word upper case, the rest lower.
+    Title,
 }

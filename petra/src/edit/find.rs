@@ -2,30 +2,41 @@
 //! in step with edits through the same [`EditRecord`]s the syntax tree
 //! takes (spec 006 FR-004, FR-023).
 //!
-//! A query never holds a line break (the find field is one line), so every
-//! match sits inside one line. That makes the update after an edit local:
-//! the matches on the lines an edit touched are found again, the ones
-//! after it shift by the edit's length change, and the rest stay. A paste
-//! of the whole file re-searches the whole file; a keystroke re-searches
-//! one line.
+//! A query is one line or several. A one-line query (no line break, and as
+//! a regex no `\n` escape) only ever matches inside one line, VS Code's
+//! rule: a regex is run on each line alone, so `\s` or `[^x]` never cross a
+//! line end. That keeps the update after an edit local: the matches on the
+//! lines an edit touched are found again, the ones after it shift by the
+//! edit's length change, and the rest stay. A paste of the whole file
+//! re-searches the whole file; a keystroke re-searches one line. A query of
+//! several lines can match across lines, so every edit searches it again.
 //!
 //! Matching:
-//! - with match case, plain byte equality (`str::match_indices`);
+//! - with match case, plain byte equality (`str::find`);
 //! - without it, each `char` folds to the first `char` of its lowercase
 //!   form, so a match keeps the byte length of the text it covers (a full
 //!   lowercase can grow a `char`, `İ` to two, and would not). An ASCII
 //!   query takes a byte scan that folds ASCII letters only, so the few
 //!   non-ASCII letters whose fold is ASCII (`İ`, the Kelvin sign) do not
 //!   match it;
+//! - as a regular expression ([`FindOptions::regex`]), the `regex` crate's
+//!   syntax, case-blind unless match case is on; a pattern that does not
+//!   compile finds nothing and says why ([`Finder::error`]); an empty match
+//!   is skipped;
 //! - whole word asks for no word `char` (alphanumeric or `_`) on either
 //!   side of the match.
 //!
+//! A scope ([`Finder::set_scope`], find in selection) keeps only the
+//! matches inside it, and follows edits as the matches do.
+//!
 //! Matches never overlap: after one, the search goes on from its end.
 //! Replace builds an [`EditCommand::ReplaceRanges`](super::EditCommand)
-//! from [`Finder::replacements`], so a replace all is one transaction and
-//! one undo group.
+//! from [`Finder::replacements_with`], so a replace all is one transaction
+//! and one undo group; a regex replacement expands `$1` and `${name}`.
 
 use std::ops::Range;
+
+use regex::{Regex, RegexBuilder};
 
 use super::buffer::TextBuffer;
 use super::transaction::EditRecord;
@@ -37,6 +48,8 @@ pub struct FindOptions {
     pub match_case: bool,
     /// A match has no word character on either side.
     pub whole_word: bool,
+    /// The query is a regular expression.
+    pub regex: bool,
 }
 
 /// One query's matches in a buffer, sorted and non-overlapping.
@@ -46,6 +59,12 @@ pub struct Finder {
     options: FindOptions,
     /// The query folded `char` by `char`, for the case-blind search.
     folded: Vec<char>,
+    /// The compiled query, under [`FindOptions::regex`].
+    pattern: Option<Regex>,
+    /// Why the query does not compile as a regex.
+    error: Option<String>,
+    /// Only matches inside this range count (find in selection).
+    scope: Option<Range<usize>>,
     matches: Vec<Range<usize>>,
 }
 
@@ -75,6 +94,26 @@ impl Finder {
         self.options
     }
 
+    /// Why the query finds nothing as a regular expression: the compiler's
+    /// message. [`None`] for a query that compiles, or a plain one.
+    #[must_use]
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// Whether the query may match across lines: it holds a line break, or
+    /// as a regex the `\n` escape.
+    #[must_use]
+    pub fn multi_line(&self) -> bool {
+        self.query.contains('\n') || (self.options.regex && self.query.contains("\\n"))
+    }
+
+    /// The range matches are kept inside, if any (find in selection).
+    #[must_use]
+    pub fn scope(&self) -> Option<Range<usize>> {
+        self.scope.clone()
+    }
+
     /// Search for `query` instead.
     pub fn set_query(&mut self, query: impl Into<String>, buffer: &TextBuffer) {
         let query = query.into();
@@ -92,6 +131,16 @@ impl Finder {
             return;
         }
         self.options = options;
+        self.refold();
+        self.search(buffer);
+    }
+
+    /// Keep only the matches inside `scope` ([`None`]: the whole text).
+    pub fn set_scope(&mut self, scope: Option<Range<usize>>, buffer: &TextBuffer) {
+        if scope == self.scope {
+            return;
+        }
+        self.scope = scope;
         self.search(buffer);
     }
 
@@ -101,10 +150,12 @@ impl Finder {
         &self.matches
     }
 
-    /// The matches that start inside `range`, a line's bytes for drawing.
+    /// The matches that touch `range`, a line's bytes for drawing: those
+    /// that start inside it, and a multi-line match that runs into it.
+    /// Matches never overlap, so their ends are in order too.
     #[must_use]
     pub fn within(&self, range: Range<usize>) -> &[Range<usize>] {
-        let from = self.matches.partition_point(|m| m.start < range.start);
+        let from = self.matches.partition_point(|m| m.end <= range.start);
         let to = self.matches.partition_point(|m| m.start < range.end);
         &self.matches[from..to.max(from)]
     }
@@ -142,7 +193,7 @@ impl Finder {
         })
     }
 
-    /// Every match paired with `with`, for one
+    /// Every match paired with `with` taken literally, for one
     /// [`EditCommand::ReplaceRanges`](super::EditCommand).
     #[must_use]
     pub fn replacements(&self, with: &str) -> Vec<(Range<usize>, String)> {
@@ -152,10 +203,104 @@ impl Finder {
             .collect()
     }
 
+    /// Every match paired with what it becomes: `with`, its `$1` and
+    /// `${name}` expanded to the match's captures under a regex, then
+    /// passed through `transform` with the matched text (a host's preserve
+    /// case). For one [`EditCommand::ReplaceRanges`](super::EditCommand).
+    #[must_use]
+    pub fn replacements_with(
+        &self,
+        buffer: &TextBuffer,
+        with: &str,
+        transform: &dyn Fn(&str, String) -> String,
+    ) -> Vec<(Range<usize>, String)> {
+        let whole = (self.pattern.is_some() && self.multi_line()).then(|| buffer.to_string());
+        self.matches
+            .iter()
+            .map(|m| {
+                let expanded = self.expand(buffer, whole.as_deref(), m, with);
+                let matched = buffer.slice(m.clone());
+                (m.clone(), transform(&matched, expanded))
+            })
+            .collect()
+    }
+
+    /// What the match `range` becomes for `with`, as
+    /// [`Self::replacements_with`] computes it for each match.
+    #[must_use]
+    pub fn replacement(
+        &self,
+        buffer: &TextBuffer,
+        range: &Range<usize>,
+        with: &str,
+        transform: &dyn Fn(&str, String) -> String,
+    ) -> String {
+        let whole = (self.pattern.is_some() && self.multi_line()).then(|| buffer.to_string());
+        let expanded = self.expand(buffer, whole.as_deref(), range, with);
+        transform(&buffer.slice(range.clone()), expanded)
+    }
+
+    /// `with` with the captures of the match at `range` expanded, run in
+    /// the text the search ran it in (its line, or `whole`), so anchors and
+    /// look-arounds see the same context. Literal without a regex.
+    fn expand(
+        &self,
+        buffer: &TextBuffer,
+        whole: Option<&str>,
+        range: &Range<usize>,
+        with: &str,
+    ) -> String {
+        let Some(pattern) = &self.pattern else {
+            return with.to_owned();
+        };
+        let line;
+        let (hay, base) = match whole {
+            Some(text) => (text, 0),
+            None => {
+                let at = buffer.line_of(range.start);
+                let start = buffer.line_start(at);
+                line = buffer.slice(start..buffer.line_end(at));
+                (line.as_ref(), start)
+            }
+        };
+        let rel = range.start - base..range.end - base;
+        match pattern.captures_at(hay, rel.start) {
+            Some(caps) if caps.get(0).is_some_and(|m| m.range() == rel) => {
+                let mut out = String::new();
+                caps.expand(with, &mut out);
+                out
+            }
+            _ => with.to_owned(),
+        }
+    }
+
     /// Follow `records`, applied in order, to `buffer` as it now stands.
-    /// Only the lines they touched are searched again.
+    /// Only the lines they touched are searched again, unless the query
+    /// spans lines.
     pub fn apply(&mut self, records: &[EditRecord], buffer: &TextBuffer) {
-        if records.is_empty() || self.query.is_empty() || self.query.contains('\n') {
+        if records.is_empty() {
+            return;
+        }
+        if let Some(scope) = self.scope.as_mut() {
+            for record in records {
+                // A start inside the replaced bytes stays at their start; an
+                // insertion right at the start joins the scope.
+                let start = if scope.start <= record.start_byte {
+                    scope.start
+                } else if scope.start < record.old_end_byte {
+                    record.start_byte
+                } else {
+                    map_point(scope.start, record)
+                };
+                scope.end = map_point(scope.end, record).max(start);
+                scope.start = start;
+            }
+        }
+        if self.query.is_empty() || self.error.is_some() {
+            return;
+        }
+        if self.multi_line() {
+            self.search(buffer);
             return;
         }
         // The bytes each record left changed, in the final text: a span
@@ -201,24 +346,60 @@ impl Finder {
             let from = self.matches.partition_point(|m| m.start < bytes.start);
             let to = self.matches.partition_point(|m| m.start <= bytes.end);
             let mut found = Vec::new();
-            self.find_in(&buffer.slice(bytes.clone()), bytes.start, &mut found);
+            self.find_lines(&buffer.slice(bytes.clone()), bytes.start, &mut found);
             self.matches.splice(from..to.max(from), found);
         }
+        self.keep_scoped();
     }
 
     /// Search the whole buffer again.
     fn search(&mut self, buffer: &TextBuffer) {
         self.matches.clear();
-        if self.query.is_empty() || self.query.contains('\n') {
+        if self.query.is_empty() || self.error.is_some() {
             return;
         }
         let mut found = Vec::new();
-        self.find_in(&buffer.slice(0..buffer.len_bytes()), 0, &mut found);
+        self.find_lines(&buffer.slice(0..buffer.len_bytes()), 0, &mut found);
         self.matches = found;
+        self.keep_scoped();
+    }
+
+    /// Drop the matches outside the scope.
+    fn keep_scoped(&mut self) {
+        if let Some(scope) = &self.scope {
+            self.matches
+                .retain(|m| m.start >= scope.start && m.end <= scope.end);
+        }
     }
 
     fn refold(&mut self) {
         self.folded = self.query.chars().map(fold).collect();
+        self.pattern = None;
+        self.error = None;
+        if self.options.regex && !self.query.is_empty() {
+            match RegexBuilder::new(&self.query)
+                .case_insensitive(!self.options.match_case)
+                .multi_line(true)
+                .build()
+            {
+                Ok(pattern) => self.pattern = Some(pattern),
+                Err(error) => self.error = Some(short_error(&error)),
+            }
+        }
+    }
+
+    /// Push the matches in `text`, which starts at byte `base`, onto `out`:
+    /// line by line for a one-line regex, so it never crosses a line end.
+    fn find_lines(&self, text: &str, base: usize, out: &mut Vec<Range<usize>>) {
+        if self.pattern.is_none() || self.multi_line() {
+            self.find_in(text, base, out);
+            return;
+        }
+        let mut at = 0;
+        for line in text.split('\n') {
+            self.find_in(line, base + at, out);
+            at += line.len() + 1;
+        }
     }
 
     /// Push the matches in `text`, which starts at byte `base`, onto `out`.
@@ -232,6 +413,26 @@ impl Finder {
                 false
             }
         };
+        let next_char = |at: usize| at + text[at..].chars().next().map_or(1, char::len_utf8);
+        if let Some(pattern) = &self.pattern {
+            let mut from = 0;
+            while from <= text.len() {
+                let Some(m) = pattern.find_at(text, from) else {
+                    break;
+                };
+                if m.is_empty() {
+                    if m.start() >= text.len() {
+                        break;
+                    }
+                    from = next_char(m.start());
+                } else if keep(m.start(), m.end()) {
+                    from = m.end();
+                } else {
+                    from = next_char(m.start());
+                }
+            }
+            return;
+        }
         if self.options.match_case {
             let len = self.query.len();
             let mut from = 0;
@@ -240,7 +441,7 @@ impl Finder {
                 if keep(start, start + len) {
                     from = start + len;
                 } else {
-                    from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+                    from = next_char(start);
                 }
             }
             return;
@@ -295,6 +496,18 @@ impl Finder {
     }
 }
 
+/// The last line of a regex compile error: the caret line and the cause,
+/// without the pattern echo above them.
+fn short_error(error: &regex::Error) -> String {
+    let text = error.to_string();
+    text.lines()
+        .rev()
+        .find(|line| line.trim_start().starts_with("error:"))
+        .map_or_else(|| text.lines().last().unwrap_or_default().to_owned(), |line| {
+            line.trim_start().trim_start_matches("error:").trim().to_owned()
+        })
+}
+
 /// `at` in the text before `record` mapped to the text after it. A point
 /// inside the replaced bytes goes to the end of the new ones.
 fn map_point(at: usize, record: &EditRecord) -> usize {
@@ -337,6 +550,15 @@ mod tests {
         FindOptions {
             match_case,
             whole_word,
+            regex: false,
+        }
+    }
+
+    fn re(match_case: bool) -> FindOptions {
+        FindOptions {
+            match_case,
+            whole_word: false,
+            regex: true,
         }
     }
 
@@ -418,18 +640,93 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_or_multiline_query_finds_nothing() {
-        let buffer = TextBuffer::from_str("a\nb");
+    fn an_empty_query_finds_nothing_and_a_multiline_one_spans_lines() {
+        let buffer = TextBuffer::from_str("a\nb a\nB");
         assert!(
             Finder::new("", FindOptions::default(), &buffer)
                 .matches()
                 .is_empty()
         );
-        assert!(
-            Finder::new("a\nb", FindOptions::default(), &buffer)
-                .matches()
-                .is_empty()
+        let two = Finder::new("a\nb", FindOptions::default(), &buffer);
+        assert!(two.multi_line());
+        assert_eq!(ranges(&two), [0..3, 4..7]);
+        let exact = Finder::new("a\nb", opts(true, false), &buffer);
+        assert_eq!(ranges(&exact), [0..3]);
+    }
+
+    #[test]
+    fn a_regex_matches_per_line_unless_it_names_a_line_break() {
+        let buffer = TextBuffer::from_str("let a1 = 2;\nlet b22 = 3;\n");
+        let digits = Finder::new(r"[a-z]\d+", re(true), &buffer);
+        assert_eq!(ranges(&digits), [4..6, 16..19]);
+        assert!(!digits.multi_line());
+        // `\s+` would cross the line end on the whole text; per line it
+        // does not.
+        let tail = Finder::new(r";\s*", re(true), &buffer);
+        assert_eq!(ranges(&tail), [10..11, 23..24]);
+        let across = Finder::new(r";\nlet", re(true), &buffer);
+        assert!(across.multi_line());
+        assert_eq!(ranges(&across), [10..15]);
+        let anchored = Finder::new(r"^let", re(true), &buffer);
+        assert_eq!(ranges(&anchored), [0..3, 12..15], "`^` is each line's start");
+        let blind = Finder::new(r"LET", re(false), &buffer);
+        assert_eq!(blind.matches().len(), 2, "case-blind unless match case");
+    }
+
+    #[test]
+    fn a_bad_regex_finds_nothing_and_says_why_and_empty_matches_are_skipped() {
+        let buffer = TextBuffer::from_str("aaa");
+        let bad = Finder::new("(a", re(false), &buffer);
+        assert!(bad.matches().is_empty());
+        assert!(bad.error().is_some_and(|e| !e.is_empty()), "{:?}", bad.error());
+        let empty = Finder::new("b*", re(false), &buffer);
+        assert!(empty.matches().is_empty(), "every match of b* here is empty");
+        let star = Finder::new("a*", re(false), &buffer);
+        assert_eq!(ranges(&star), [0..3]);
+    }
+
+    #[test]
+    fn a_regex_replacement_expands_captures_in_their_line() {
+        let buffer = TextBuffer::from_str("x = foo(1);\ny = foo(22);");
+        let finder = Finder::new(r"foo\((\d+)\)", re(true), &buffer);
+        let keep = |_: &str, with: String| with;
+        let edits = finder.replacements_with(&buffer, "bar[$1]", &keep);
+        assert_eq!(
+            edits,
+            [(4..10, "bar[1]".to_owned()), (16..23, "bar[22]".to_owned())]
         );
+        let upper = |matched: &str, with: String| format!("{matched}->{with}");
+        assert_eq!(
+            finder.replacement(&buffer, &(4..10), "$1", &upper),
+            "foo(1)->1"
+        );
+        let plain = Finder::new("foo", FindOptions::default(), &buffer);
+        assert_eq!(
+            plain.replacements_with(&buffer, "$1", &keep)[0].1,
+            "$1",
+            "a plain query replaces literally"
+        );
+    }
+
+    #[test]
+    fn a_scope_keeps_the_matches_inside_it_and_follows_edits() {
+        let mut state = EditorState::new("ab ab ab ab", EditorConfig::default());
+        let mut finder = Finder::new("ab", FindOptions::default(), state.buffer());
+        finder.set_scope(Some(3..8), state.buffer());
+        assert_eq!(ranges(&finder), [3..5, 6..8]);
+        state.apply(
+            EditCommand::PlaceCaret {
+                at: 0,
+                extend: false,
+            },
+            0,
+        );
+        state.apply(EditCommand::Insert("xx".into()), 0);
+        finder.apply(&state.take_records(), state.buffer());
+        assert_eq!(finder.scope(), Some(5..10), "the scope moves with the text");
+        assert_eq!(ranges(&finder), [5..7, 8..10]);
+        finder.set_scope(None, state.buffer());
+        assert_eq!(finder.matches().len(), 4);
     }
 
     #[test]

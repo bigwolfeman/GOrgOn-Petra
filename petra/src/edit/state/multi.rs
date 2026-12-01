@@ -38,6 +38,7 @@ impl EditorState {
             let options = FindOptions {
                 match_case: true,
                 whole_word,
+                regex: false,
             };
             return Finder::new(query, options, &self.buffer).matches().to_vec();
         }

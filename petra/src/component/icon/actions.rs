@@ -287,6 +287,28 @@ pub(super) fn replace_all(s: f32, color: ColorRef) -> Vec<Command> {
     out
 }
 
+/// `IconMark::Selection`: an editor's find in selection. Three lines of
+/// text, the last one short, with a corner bracket at the top left and the
+/// bottom right: a search held to the lines between them.
+pub(super) fn selection(s: f32, color: ColorRef) -> Vec<Command> {
+    bars(
+        &[
+            // The top-left bracket.
+            (3.0, 4.0, 11.0, 6.0),
+            (3.0, 6.0, 5.0, 12.0),
+            // The lines.
+            (9.0, 10.0, 25.0, 12.0),
+            (9.0, 15.0, 25.0, 17.0),
+            (9.0, 20.0, 19.0, 22.0),
+            // The bottom-right bracket.
+            (27.0, 20.0, 29.0, 26.0),
+            (21.0, 26.0, 29.0, 28.0),
+        ],
+        s,
+        &Paint::filled(color),
+    )
+}
+
 /// `IconMark::Stop`: Carbon `stop--filled-alt`. One filled square: stop
 /// what is running.
 pub(super) fn stop(s: f32, color: ColorRef) -> Vec<Command> {

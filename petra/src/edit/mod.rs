@@ -36,7 +36,7 @@ pub mod state;
 pub mod transaction;
 
 pub use buffer::TextBuffer;
-pub use command::{EditCommand, Motion};
+pub use command::{CaseTransform, EditCommand, Motion};
 pub use find::{FindOptions, Finder};
 pub use history::{EditKind, History};
 pub use keymap::{FoldAction, KeyAction, Keymap, Lookup};

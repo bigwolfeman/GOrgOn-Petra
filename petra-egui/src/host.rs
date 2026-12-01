@@ -360,6 +360,19 @@ pub trait App: RowSource {
         None
     }
 
+    /// Whether this application wants the system clipboard pasted, taken
+    /// and cleared: a Paste row of a menu, which has no keystroke of its
+    /// own for the window to turn into a paste.
+    ///
+    /// Asked once per pass with [`App::clipboard_request`]. The host asks
+    /// the window for the clipboard; its text arrives on a later pass as
+    /// `InputEvent::Paste`, to whatever holds focus then.
+    ///
+    /// The default asks for nothing.
+    fn paste_request(&mut self) -> bool {
+        false
+    }
+
     /// A host-clock time this application wants another pass at, in the
     /// seconds [`App::tick`] is handed.
     ///
@@ -2092,6 +2105,9 @@ impl<A: App> Host<A> {
         // and the chord is a keystroke.
         if let Some(text) = self.app.clipboard_request().or(mine) {
             ctx.copy_text(text);
+        }
+        if self.app.paste_request() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
         }
         // Same pass, same reason. A drop is input the window took before this
         // pass began, so the application sees it before it builds the view it

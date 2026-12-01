@@ -1171,7 +1171,7 @@ mod tests {
     /// The marks [`Sheet`] lays out: the version-control glyphs and the
     /// marks they sit beside in a row, then the file-tree marks, so a reader
     /// compares them at 1x.
-    const SHEET_MARKS: [gorgon_petra::component::IconMark; 60] = {
+    const SHEET_MARKS: [gorgon_petra::component::IconMark; 61] = {
         use gorgon_petra::component::IconMark as M;
         [
             M::Circle,
@@ -1232,6 +1232,7 @@ mod tests {
             M::ReplaceAll,
             M::Stop,
             M::View,
+            M::Selection,
             M::Edit,
             M::Copy,
         ]
