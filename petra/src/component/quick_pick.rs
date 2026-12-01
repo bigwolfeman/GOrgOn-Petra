@@ -32,7 +32,7 @@
 //! field is built with the editable intents and an application that hears
 //! the keys itself clears them, as it does for any field it drives.
 
-use super::icon::{IconMark, IconTone, icon_toned};
+use super::icon::{IconBox, IconMark, IconTone, icon_toned};
 use super::pin_block;
 use super::stack;
 use super::text::text;
@@ -121,6 +121,12 @@ impl QuickPickItem {
     /// The row.
     #[must_use]
     pub fn build(self) -> ViewNode {
+        self.build_in(None)
+    }
+
+    /// The row, with an empty `gutter`-wide slot where its icon would be
+    /// when it has none, so its label lines up with the rows that have one.
+    fn build_in(self, gutter: Option<f32>) -> ViewNode {
         let Self {
             key,
             label,
@@ -139,8 +145,15 @@ impl QuickPickItem {
         // The label keeps its width; the detail gives way first.
         name.constraints.horizontal.priority = 1;
         let mut parts = Vec::with_capacity(3);
-        if let Some(mark) = icon {
-            parts.push(icon_toned("icon", mark, IconTone::Secondary));
+        match (icon, gutter) {
+            (Some(mark), _) => parts.push(icon_toned("icon", mark, IconTone::Secondary)),
+            (None, Some(width)) => {
+                let mut gap = stack("icon-gap", Axis::Horizontal, None, vec![]);
+                gap.constraints.horizontal.min = Some(width);
+                gap.constraints.horizontal.max = Some(width);
+                parts.push(gap);
+            }
+            (None, None) => {}
         }
         parts.push(name);
         if let Some(detail) = detail {
@@ -250,7 +263,16 @@ pub fn quick_pick(
         note.constraints = pin_block(QUICK_PICK_ROW_HEIGHT);
         children.push(note);
     } else {
-        let rows: Vec<ViewNode> = items.into_iter().map(QuickPickItem::build).collect();
+        // One row with an icon keeps the icon column for every row, so the
+        // labels share one left edge.
+        let gutter = items
+            .iter()
+            .find_map(|item| item.icon)
+            .map(|mark| mark.extent(IconBox::Glyph));
+        let rows: Vec<ViewNode> = items
+            .into_iter()
+            .map(|item| item.build_in(gutter))
+            .collect();
         let mut list = stack("rows", Axis::Vertical, None, rows);
         list.props.align = Some(CrossAlign::Stretch);
         list.semantics = Semantics {
@@ -447,5 +469,37 @@ mod tests {
         texts(&node, &mut words);
         assert!(words.iter().any(|w| w == "No matching folder"), "{words:?}");
         assert!(words.iter().any(|w| w == "Move Cargo.lock to…"));
+    }
+
+    /// A row with no icon keeps the icon column when another row has one.
+    #[test]
+    fn a_row_with_no_icon_keeps_the_icon_column() {
+        let pick = quick_pick(
+            "k",
+            None,
+            "",
+            "p",
+            TextCursor::at(0),
+            vec![
+                QuickPickItem::new("a", "A").icon(IconMark::Checkmark),
+                QuickPickItem::new("b", "B"),
+            ],
+            "none",
+        );
+        fn find<'a>(node: &'a ViewNode, key: &str) -> Option<&'a ViewNode> {
+            if node.key.as_str() == key {
+                return Some(node);
+            }
+            node.children.iter().find_map(|c| find(c, key))
+        }
+        let b = find(&pick, "b").expect("row b");
+        let gap = b.children.first().expect("a first part");
+        assert_eq!(gap.key.as_str(), "icon-gap");
+        assert_eq!(
+            gap.constraints.horizontal.min,
+            Some(IconMark::Checkmark.extent(IconBox::Glyph))
+        );
+        let lone = QuickPickItem::new("c", "C").build();
+        assert_eq!(lone.children[0].key.as_str(), "label", "no gap alone");
     }
 }
