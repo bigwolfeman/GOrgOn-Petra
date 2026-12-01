@@ -248,14 +248,11 @@ fn labelled_box_inner(
     // `.radio-button__label` (`_radio-button.scss`). `$text-disabled` is
     // `$text-primary` at 25% — byte-identical to `$icon-disabled` — and
     // that measures 1.31:1 on a light layer, under the 4.5:1 a label owes.
-    // Spec 008 FR-023 fixes the treatment: a disabled label is `text.muted`
-    // (5.70:1 light / 5.26:1 dark on `button-disabled`). `component::text`'s
+    // Spec 008 FR-023 fixes the treatment: a disabled label on a layer is
+    // `text.faint` (`component::text::DISABLED_TEXT`). `component::text`'s
     // `disabled_label_ink` carries the rule; this rebind re-states it
     // because this label is the one the tests read.
-    label_node
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    super::text::disabled_label_ink(&mut label_node.props);
     let mut children = vec![box_node, label_node];
     let accessible = if required {
         let mut mark = text("required-mark", "*");
@@ -971,15 +968,9 @@ fn toggle_sized(
     // the 25% fade that measures 1.31:1 on a light layer; the disabled
     // label is `text.muted` instead (spec 008 FR-023, the measurement is in
     // `component::text`'s `disabled_label_ink`).
-    label_node
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    super::text::disabled_label_ink(&mut label_node.props);
     let mut state = text("state", if on { "On" } else { "Off" });
-    state
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    super::text::disabled_label_ink(&mut state.props);
 
     let mut appearance = stack(
         "appearance",
@@ -1854,9 +1845,9 @@ mod tests {
                     .tokens
                     .get("foreground@disabled")
                     .map(|t| t.as_str()),
-                Some(TEXT_MUTED),
+                Some(crate::component::text::DISABLED_TEXT),
                 "{label}: the label must stay legible when disabled — \
-                 `text.muted`, not `$text-disabled`'s 25% fade (spec 008 \
+                 the register's ink, not `$text-disabled`'s 25% fade (spec 008 \
                  FR-023)"
             );
         }
@@ -1910,9 +1901,9 @@ mod tests {
                     .tokens
                     .get("foreground@disabled")
                     .map(|t| t.as_str()),
-                Some(TEXT_MUTED),
+                Some(crate::component::text::DISABLED_TEXT),
                 "{label}: the label must stay legible when disabled — \
-                 `text.muted`, not `$text-disabled`'s 25% fade (spec 008 \
+                 the register's ink, not `$text-disabled`'s 25% fade (spec 008 \
                  FR-023)"
             );
         }
@@ -1961,9 +1952,9 @@ mod tests {
                         .tokens
                         .get("foreground@disabled")
                         .map(|t| t.as_str()),
-                    Some(TEXT_MUTED),
+                    Some(crate::component::text::DISABLED_TEXT),
                     "{label}: {key} must stay legible when disabled — \
-                     `text.muted`, not `$text-disabled`'s 25% fade (spec \
+                     the register's ink, not `$text-disabled`'s 25% fade (spec \
                      008 FR-023)"
                 );
             }

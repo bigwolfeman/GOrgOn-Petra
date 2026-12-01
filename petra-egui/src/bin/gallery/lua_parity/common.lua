@@ -100,7 +100,7 @@ return function(ui)
   -- carrying the reference. So the two steps collapse into one primitive
   -- here, and `component::text`'s three bindings are typed out by hand:
   -- `style = typography.body`, `tokens.foreground = text.primary`, and
-  -- `tokens["foreground@disabled"] = text.muted` (the disabled label ink
+  -- `tokens["foreground@disabled"] = text.faint` (the disabled label ink
   -- spec 008 binds on every text node,
   -- `petra/petra/src/component/text.rs`'s `disabled_label_ink`). Read that
   -- function again before editing this one; a binding added there and
@@ -114,7 +114,7 @@ return function(ui)
       style = "typography.body",
       tokens = {
         foreground = "text.primary",
-        ["foreground@disabled"] = "text.muted",
+        ["foreground@disabled"] = "text.faint",
       },
     })
   end

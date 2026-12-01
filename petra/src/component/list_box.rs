@@ -383,13 +383,11 @@ fn row_caption(label: &str) -> ViewNode {
         .tokens
         .insert("foreground".into(), t(TEXT_PRIMARY));
     // A disabled row's label takes the register's label ink
-    // (`contracts/disabled.md`), the shortcut's muted ink, so the row reads
-    // unavailable at a glance. The row also leaves the focus tree and the
-    // hit test (`disabled`): colour is not the only channel.
-    caption
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    // (`contracts/disabled.md`), a clear step under live text, and so does
+    // its shortcut (`text` binds it), as VS Code dims both. The row also
+    // leaves the focus tree and the hit test and loses its hover fill
+    // (`disabled`): colour is not the only channel.
+    super::text::disabled_label_ink(&mut caption.props);
     caption.constraints.horizontal = AxisConstraint {
         min: None,
         max: None,

@@ -239,13 +239,19 @@ fn tab_variant_full(
         t(if selected { TEXT_PRIMARY } else { TEXT_MUTED }),
     );
     // Carbon (slice-e:137): "disabled label `$text-disabled`, border-bottom
-    // `$border-disabled`". The label takes the crate's disabled-label ink —
-    // `text.muted`, not `$text-disabled`'s 25% fade (spec 008 FR-023; the
-    // measurement lives in `component::text`'s `disabled_label_ink`).
+    // `$border-disabled`". The label takes the crate's disabled-label ink,
+    // not `$text-disabled`'s 25% fade (spec 008 FR-023; the measurement
+    // lives in `component::text`'s `DISABLED_TEXT`).
+    // A contained or vertical tab's ground swaps to `button-disabled`, where
+    // the faint label ink fails the floor, so those keep the on-fill ink.
+    let disabled_ink = match variant {
+        Variant::Line => super::text::DISABLED_TEXT,
+        Variant::Contained | Variant::Vertical => super::text::DISABLED_TEXT_ON_FILL,
+    };
     label_node
         .props
         .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+        .insert("foreground@disabled".into(), t(disabled_ink));
 
     // Carbon's own padding maths (slice-e, "Key numbers"): the body's
     // `$spacing-05` inline padding *is* the label's 16px inset; the 8
@@ -267,7 +273,7 @@ fn tab_variant_full(
         );
         sec.props
             .tokens
-            .insert("foreground@disabled".into(), t(TEXT_MUTED));
+            .insert("foreground@disabled".into(), t(disabled_ink));
         children.push(sec);
         vertical_labels = true;
     } else {
@@ -514,10 +520,7 @@ pub fn document_tab(key: impl Into<Key>, label: impl Into<String>, selected: boo
         "foreground".into(),
         t(if selected { TEXT_PRIMARY } else { TEXT_FAINT }),
     );
-    label_node
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    super::text::disabled_label_ink(&mut label_node.props);
     let mut body = stack("body", Axis::Horizontal, None, vec![label_node]);
     body.props.align = Some(Align::Center);
     body.props.padding = Some(pad(SPACING_03, SPACING_01));

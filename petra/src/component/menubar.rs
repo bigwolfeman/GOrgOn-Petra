@@ -226,10 +226,7 @@ fn menubar_trigger(label: &str, open: bool, reachable: bool) -> ViewNode {
         .props
         .tokens
         .insert("foreground@hover".into(), t(TEXT_PRIMARY));
-    caption
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    super::text::disabled_label_ink(&mut caption.props);
     let mut node = stack("trigger", Axis::Horizontal, None, vec![caption]);
     node.props.align = Some(CrossAlign::Center);
     node.props.padding = Some(InsetRefs {
