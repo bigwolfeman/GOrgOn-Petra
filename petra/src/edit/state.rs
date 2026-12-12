@@ -138,6 +138,13 @@ impl EditorState {
             .set_wrap(cells.map(|cells| Wrap { cells, tab }), &self.buffer);
     }
 
+    /// Set the cells drawn inside lines that are not their text, (byte,
+    /// cells) pairs, so wrap counts them ([`RowLayout::set_injected`]).
+    /// `true` when they changed.
+    pub fn set_injected(&mut self, injected: Vec<(usize, usize)>) -> bool {
+        self.rows.set_injected(injected, &self.buffer)
+    }
+
     /// The text.
     #[must_use]
     pub fn buffer(&self) -> &TextBuffer {

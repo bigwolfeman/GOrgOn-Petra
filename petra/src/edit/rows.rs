@@ -62,6 +62,11 @@ pub struct RowLayout {
     segments: Vec<u32>,
     /// Prefix sums over the visible counts (segments, or `0` when hidden).
     tree: Fenwick,
+    /// Cells drawn inside lines that are not their text (a language
+    /// server's inlay hints): the buffer byte each stands before, and its
+    /// cells, sorted by byte. Wrap counts them, so a row that holds one is
+    /// never wider than the wrap width.
+    injected: Vec<(usize, usize)>,
 }
 
 impl RowLayout {
@@ -114,7 +119,7 @@ impl RowLayout {
             return row;
         }
         let start = buffer.line_start(line);
-        let starts = self.segment_starts(&buffer.line(line));
+        let starts = self.segment_starts(buffer, line);
         row + segment_index(&starts, at - start)
     }
 
@@ -130,13 +135,52 @@ impl RowLayout {
         (line, row - self.tree.prefix(line))
     }
 
-    /// The byte starts of `text`'s wrap segments (always begins with `0`).
+    /// The byte starts of line `line`'s wrap segments, from its start
+    /// (always begins with `0`). Injected cells on the line count.
     #[must_use]
-    pub fn segment_starts(&self, text: &str) -> Vec<usize> {
+    pub fn segment_starts(&self, buffer: &TextBuffer, line: usize) -> Vec<usize> {
         match self.wrap {
-            Some(wrap) => wrap_starts(text, wrap),
+            Some(wrap) => {
+                let text = buffer.line(line);
+                let mut starts = vec![0];
+                wrap_breaks(
+                    &text,
+                    wrap,
+                    self.injected_on(buffer, line),
+                    buffer.line_start(line),
+                    |cut| starts.push(cut),
+                );
+                starts
+            }
             None => vec![0],
         }
+    }
+
+    /// Set the cells drawn inside lines that are not their text: (buffer
+    /// byte, cells) pairs. Wrapped lines are measured again. `true` when
+    /// they changed.
+    pub fn set_injected(&mut self, mut injected: Vec<(usize, usize)>, buffer: &TextBuffer) -> bool {
+        injected.retain(|(_, cells)| *cells > 0);
+        injected.sort_unstable();
+        if injected == self.injected {
+            return false;
+        }
+        self.injected = injected;
+        if self.wrap.is_some() {
+            self.rebuild(buffer);
+        }
+        true
+    }
+
+    /// The injected cells on `line`, its end included.
+    fn injected_on(&self, buffer: &TextBuffer, line: usize) -> &[(usize, usize)] {
+        if self.injected.is_empty() {
+            return &[];
+        }
+        let range = buffer.line_range(line);
+        let from = self.injected.partition_point(|(at, _)| *at < range.start);
+        let to = self.injected.partition_point(|(at, _)| *at <= range.end);
+        &self.injected[from..to]
     }
 
     /// The cells every row after the first of `text` is indented by
@@ -240,6 +284,22 @@ impl RowLayout {
     /// Follow applied edits (`records`, in the order they applied) on the
     /// buffer as it now stands.
     pub fn edited(&mut self, records: &[EditRecord], buffer: &TextBuffer) {
+        // Injected cells move with their text: one before an edit stays,
+        // one after it moves by the edit's length, one the edit cut
+        // through goes.
+        for r in records {
+            let delta = r.new_end_byte as isize - r.old_end_byte as isize;
+            self.injected.retain_mut(|(at, _)| {
+                if *at < r.start_byte {
+                    true
+                } else if *at >= r.old_end_byte {
+                    *at = at.wrapping_add_signed(delta);
+                    true
+                } else {
+                    false
+                }
+            });
+        }
         if self.is_identity() || records.is_empty() {
             return;
         }
@@ -264,7 +324,7 @@ impl RowLayout {
                 // Splice the touched lines' segment counts.
                 let old = a..(b + 1).min(self.segments.len());
                 let fresh: Vec<u32> = (a..=nb.min(buffer.len_lines() - 1))
-                    .map(|l| self.count(&buffer.line(l)))
+                    .map(|l| self.count(buffer, l))
                     .collect();
                 if old.start <= self.segments.len() {
                     self.segments.splice(old, fresh);
@@ -281,12 +341,18 @@ impl RowLayout {
         self.rebuild_tree(buffer);
     }
 
-    /// Segment count of one line.
-    fn count(&self, text: &str) -> u32 {
+    /// Segment count of line `line`.
+    fn count(&self, buffer: &TextBuffer, line: usize) -> u32 {
         match self.wrap {
             Some(wrap) => {
                 let mut rows = 1;
-                wrap_breaks(text, wrap, |_| rows += 1);
+                wrap_breaks(
+                    &buffer.line(line),
+                    wrap,
+                    self.injected_on(buffer, line),
+                    buffer.line_start(line),
+                    |_| rows += 1,
+                );
                 rows
             }
             None => 1,
@@ -309,7 +375,7 @@ impl RowLayout {
         let lines = buffer.len_lines();
         if self.segments.len() != lines {
             self.segments = match self.wrap {
-                Some(_) => (0..lines).map(|l| self.count(&buffer.line(l))).collect(),
+                Some(_) => (0..lines).map(|l| self.count(buffer, l)).collect(),
                 None => vec![1; lines],
             };
         }
@@ -359,7 +425,7 @@ impl RowLayout {
         let line = buffer.line_of(head);
         let start = buffer.line_start(line);
         let text = buffer.line(line);
-        let starts = self.segment_starts(&text);
+        let starts = self.segment_starts(buffer, line);
         let seg = segment_index(&starts, head - start);
         // The goal is a drawn column on the row: a continuation row's
         // indent counts.
@@ -386,7 +452,7 @@ impl RowLayout {
         let (tline, tseg) = self.locate(buffer, target as usize);
         let tstart = buffer.line_start(tline);
         let ttext = buffer.line(tline);
-        let tstarts = self.segment_starts(&ttext);
+        let tstarts = self.segment_starts(buffer, tline);
         let from = tstarts[tseg.min(tstarts.len() - 1)];
         let to = tstarts.get(tseg + 1).copied();
         let piece = &ttext[from..to.unwrap_or(ttext.len())];
@@ -495,18 +561,25 @@ pub fn wrap_indent(text: &str, wrap: Wrap) -> usize {
 #[must_use]
 pub fn wrap_starts(text: &str, wrap: Wrap) -> Vec<usize> {
     let mut starts = vec![0];
-    wrap_breaks(text, wrap, |cut| starts.push(cut));
+    wrap_breaks(text, wrap, &[], 0, |cut| starts.push(cut));
     starts
 }
 
 /// Call `on_break` with the byte start of every row after the first, in
 /// order: [`wrap_starts`] without its `Vec`, so measuring a whole file for
 /// wrap allocates nothing per line.
-fn wrap_breaks(text: &str, wrap: Wrap, mut on_break: impl FnMut(usize)) {
+fn wrap_breaks(
+    text: &str,
+    wrap: Wrap,
+    injected: &[(usize, usize)],
+    base: usize,
+    mut on_break: impl FnMut(usize),
+) {
     let first_width = wrap.cells.max(1);
+    let extra: usize = injected.iter().map(|(_, cells)| cells).sum();
     // Every char but a tab is one cell, so a line no longer in bytes than
     // the width, with no tab, is one row.
-    if text.len() <= first_width && !text.contains('\t') {
+    if text.len() + extra <= first_width && !text.contains('\t') {
         return;
     }
     let indent = wrap_indent(text, wrap);
@@ -528,7 +601,34 @@ fn wrap_breaks(text: &str, wrap: Wrap, mut on_break: impl FnMut(usize)) {
     let mut row_start_col = 0usize;
     let mut col = 0usize;
     let mut last_space: Option<(usize, usize)> = None; // (byte after it, col after it)
+    // The last char's start and the column before it: the cut that keeps a
+    // trailing injection off a full row.
+    let mut last_char: Option<(usize, usize)> = None;
+    let mut pending = injected
+        .iter()
+        .map(|&(at, cells)| (at - base, cells))
+        .peekable();
     for (i, c) in text.char_indices() {
+        // Injected cells stand before the char at their byte; a row that
+        // cannot hold them breaks before them.
+        while let Some(&(at, cells)) = pending.peek() {
+            if at > i {
+                break;
+            }
+            pending.next();
+            if col + cells - row_start_col > width && i > last_start {
+                let (cut, cut_col) = match last_space {
+                    Some((b, cc)) if b > last_start => (b, cc),
+                    _ => (i, col),
+                };
+                on_break(cut);
+                last_start = cut;
+                row_start_col = cut_col;
+                last_space = None;
+                width = first_width - indent;
+            }
+            col += cells;
+        }
         let next = if c == '\t' {
             (col / tab + 1) * tab
         } else {
@@ -545,6 +645,7 @@ fn wrap_breaks(text: &str, wrap: Wrap, mut on_break: impl FnMut(usize)) {
             last_space = None;
             width = first_width - indent;
         }
+        last_char = Some((i, col));
         col = next;
         // A break inside the leading indentation would leave a row of
         // blanks; the first break point is after the first word.
@@ -552,12 +653,31 @@ fn wrap_breaks(text: &str, wrap: Wrap, mut on_break: impl FnMut(usize)) {
             last_space = Some((i + c.len_utf8(), col));
         }
     }
+    // Injected cells after the last char: a full row moves its last word,
+    // or its last char, down with them.
+    for (_, cells) in pending {
+        if col + cells - row_start_col > width {
+            let cut = match (last_space, last_char) {
+                (Some((b, cc)), _) if b > last_start && b < text.len() => Some((b, cc)),
+                (_, Some((i, cc))) if i > last_start => Some((i, cc)),
+                _ => None,
+            };
+            if let Some((cut, cut_col)) = cut {
+                on_break(cut);
+                last_start = cut;
+                row_start_col = cut_col;
+                last_space = None;
+                width = first_width - indent;
+            }
+        }
+        col += cells;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Fold, RowLayout, Wrap, wrap_starts};
-    use crate::edit::{EditCommand, EditorConfig, EditorState};
+    use crate::edit::{EditCommand, EditorConfig, EditorState, TextBuffer};
 
     fn buffer(lines: usize) -> crate::edit::TextBuffer {
         let text: Vec<String> = (0..lines).map(|i| format!("line {i}")).collect();
@@ -802,5 +922,37 @@ mod tests {
             0,
         );
         assert!(s.rows().folds().is_empty());
+    }
+
+    /// Injected cells count toward the wrap width: a row that holds them
+    /// breaks earlier, one that would end on them moves its last word down
+    /// with them, and they move with the edits around them.
+    #[test]
+    fn injected_cells_count_toward_the_wrap() {
+        let wrap = Wrap { cells: 10, tab: 4 };
+        let buffer = TextBuffer::from_str("aaaa bbbb\ncc dd ee\n");
+        let mut rows = RowLayout::default();
+        rows.set_wrap(Some(wrap), &buffer);
+        assert_eq!(
+            rows.segment_starts(&buffer, 0),
+            vec![0],
+            "9 cells fit in 10"
+        );
+        assert!(rows.set_injected(vec![(4, 3)], &buffer));
+        assert_eq!(
+            rows.segment_starts(&buffer, 0),
+            vec![0, 5],
+            "the hint after `aaaa` pushes `bbbb` down"
+        );
+        assert_eq!(
+            rows.total_rows(&buffer),
+            4,
+            "two rows, one, and the empty last line"
+        );
+        // A hint at the very end of a full line takes its last word down.
+        rows.set_injected(vec![(18, 4)], &buffer);
+        assert_eq!(rows.segment_starts(&buffer, 0), vec![0]);
+        assert_eq!(rows.segment_starts(&buffer, 1), vec![0, 6]);
+        assert!(!rows.set_injected(vec![(18, 4)], &buffer));
     }
 }
