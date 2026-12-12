@@ -57,6 +57,9 @@ pub enum RangeKind {
     Info,
     /// A diagnostic: a hint.
     Hint,
+    /// A name that goes somewhere when pressed (Ctrl held over a symbol
+    /// with a definition): a solid line under the glyphs, as a link.
+    Link,
 }
 
 /// Find matches: a band one layer step off the ground.
@@ -72,6 +75,8 @@ const ERROR_INK: &str = "support-error";
 const WARNING_INK: &str = "support-warning";
 const INFO_INK: &str = "accent.primary";
 const HINT_INK: &str = "text.muted";
+/// A link's line: the accent, a 3:1 non-text mark.
+const LINK_INK: &str = "accent.primary";
 
 fn tok(name: &str) -> TokenName {
     TokenName::new(name).expect("a constant token name")
@@ -96,6 +101,7 @@ impl RangeKind {
             Self::Error => one(MarkShape::Squiggle, ERROR_INK),
             Self::Warning => one(MarkShape::Dashed, WARNING_INK),
             Self::Info => one(MarkShape::Dotted, INFO_INK),
+            Self::Link => one(MarkShape::Rule, LINK_INK),
             Self::Hint => {
                 // VS Code draws a hint as three dots under its first
                 // characters, not the whole range.
@@ -115,7 +121,7 @@ impl RangeKind {
         match self {
             Self::FindMatch | Self::FindCurrent | Self::WordHighlight => Some(Lane::Centre),
             Self::Error | Self::Warning | Self::Info => Some(Lane::Right),
-            Self::BracketPair | Self::Hint => None,
+            Self::BracketPair | Self::Hint | Self::Link => None,
         }
     }
 
@@ -125,7 +131,7 @@ impl RangeKind {
         match self {
             Self::Error => Tick::Full,
             Self::FindMatch | Self::FindCurrent | Self::WordHighlight | Self::Warning => Tick::Half,
-            Self::Info | Self::Hint | Self::BracketPair => Tick::Wedge,
+            Self::Info | Self::Hint | Self::BracketPair | Self::Link => Tick::Wedge,
         }
     }
 
@@ -137,6 +143,7 @@ impl RangeKind {
             Self::Warning => WARNING_INK,
             Self::Info | Self::Hint => INFO_INK,
             Self::BracketPair => FRAME_INK,
+            Self::Link => LINK_INK,
         }
     }
 }
