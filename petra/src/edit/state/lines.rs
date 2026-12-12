@@ -39,7 +39,7 @@ fn is_word(c: char) -> bool {
 
 impl EditorState {
     /// The line blocks of every selection, sorted, merged when they touch.
-    fn blocks(&self) -> Vec<Range<usize>> {
+    pub(super) fn blocks(&self) -> Vec<Range<usize>> {
         let mut blocks: Vec<Range<usize>> =
             self.selections.iter().map(|s| self.lines_of(*s)).collect();
         blocks.sort_by_key(|b| b.start);
@@ -62,7 +62,7 @@ impl EditorState {
 
     /// Apply `changes` and set `selections` as given (the commands know
     /// where each selection lands better than mapping does).
-    fn commit_with(
+    pub(super) fn commit_with(
         &mut self,
         changes: Vec<Change>,
         selections: Selections,

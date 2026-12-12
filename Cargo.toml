@@ -34,6 +34,8 @@ all = "deny"
 base64 = "0.22"
 blake3 = "1"
 foldhash = "0.2"
+# Find in a buffer by regular expression (`edit::find`).
+regex = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 nix = { version = "0.30", features = ["socket", "uio", "user", "signal", "process"] }
 proptest = "1"

@@ -25,7 +25,7 @@ use super::tokens::{
     ACCENT_PRIMARY, CHROME_HOVER, CHROME_SELECTED, SPACING_01, SPACING_02, SUPPORT_ERROR,
     SUPPORT_WARNING, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT, TYPOGRAPHY_LABEL, t,
 };
-use super::{IconMark, chrome_icon_button, pin_block, stack};
+use super::{IconMark, IconTone, chrome_icon_button, icon_toned, pin_block, stack};
 use crate::geom::{Align, Axis};
 use crate::tree::{
     AxisConstraint, Behaviour, FocusFigure, FocusShownOn, InsetRefs, Intent, Interaction, Justify,
@@ -55,6 +55,7 @@ pub struct FieldOption {
     label: String,
     on: bool,
     underline: bool,
+    mark: Option<IconMark>,
 }
 
 impl FieldOption {
@@ -72,6 +73,22 @@ impl FieldOption {
             label: label.into(),
             on,
             underline: false,
+            mark: None,
+        }
+    }
+
+    /// An option drawn as `mark`, not a glyph of text: one whose idea no
+    /// short string carries (an editor's find in selection).
+    #[must_use]
+    pub fn marked(
+        key: impl Into<String>,
+        mark: IconMark,
+        label: impl Into<String>,
+        on: bool,
+    ) -> Self {
+        Self {
+            mark: Some(mark),
+            ..Self::new(key, "", label, on)
         }
     }
 
@@ -93,19 +110,18 @@ impl FieldOption {
 /// `option` as a pressable glyph box.
 #[must_use]
 pub fn option_toggle(option: &FieldOption) -> ViewNode {
-    let mut glyph = text("glyph", option.glyph.clone());
-    glyph.props.style = Some(t(TYPOGRAPHY_LABEL));
-    glyph.props.tokens.insert(
-        "foreground".into(),
-        t(if option.on { TEXT_PRIMARY } else { TEXT_MUTED }),
-    );
-    if option.underline {
-        glyph.props.runs = vec![TextRun {
-            len: option.glyph.len(),
-            underline: true,
-            ..TextRun::default()
-        }];
-    }
+    let glyph = match option.mark {
+        Some(mark) => icon_toned(
+            "glyph",
+            mark,
+            if option.on {
+                IconTone::Primary
+            } else {
+                IconTone::Secondary
+            },
+        ),
+        None => option_glyph(option),
+    };
     let mut node = stack(option.key.clone(), Axis::Horizontal, None, vec![glyph]);
     node.props.align = Some(Align::Center);
     node.props.justify = Some(Justify::Center);
@@ -131,6 +147,24 @@ pub fn option_toggle(option: &FieldOption) -> ViewNode {
     };
     node.semantics.selected = option.on;
     node
+}
+
+/// The text glyph of an option without a mark.
+fn option_glyph(option: &FieldOption) -> ViewNode {
+    let mut glyph = text("glyph", option.glyph.clone());
+    glyph.props.style = Some(t(TYPOGRAPHY_LABEL));
+    glyph.props.tokens.insert(
+        "foreground".into(),
+        t(if option.on { TEXT_PRIMARY } else { TEXT_MUTED }),
+    );
+    if option.underline {
+        glyph.props.runs = vec![TextRun {
+            len: option.glyph.len(),
+            underline: true,
+            ..TextRun::default()
+        }];
+    }
+    glyph
 }
 
 /// An icon button the size of an [`option_toggle`]: an action that sits in a

@@ -681,6 +681,9 @@ pub enum IconMark {
     /// body and the flat cap (a 14-wide band). A pinned document tab wears
     /// it.
     Pin,
+    /// An editor's find in selection: three lines of text, the last one
+    /// short, held between a selection's two corner brackets.
+    Selection,
 }
 
 /// The box a mark is drawn in: which of Carbon's two glyph sizes.
@@ -963,6 +966,7 @@ fn draw_list(mark: IconMark, boxed: IconBox, tone: IconTone) -> DrawList {
         IconMark::Stop => actions::stop(size / 32.0, color),
         IconMark::View => files::view(size / 32.0, color),
         IconMark::Pin => files::pin(size / 32.0, color),
+        IconMark::Selection => actions::selection(size / 32.0, color),
     };
     DrawList::new(commands).unwrap_or_else(|err| panic!("{mark:?} draw list refused: {err}"))
 }
@@ -1936,7 +1940,7 @@ mod tests {
     use crate::draw::{ColorRef, Command, DrawList};
     use crate::tree::NodeKind;
 
-    const EVERY_MARK: [IconMark; 88] = [
+    const EVERY_MARK: [IconMark; 89] = [
         IconMark::CaretLeft,
         IconMark::CaretRight,
         IconMark::CaretDown,
@@ -2025,6 +2029,7 @@ mod tests {
         IconMark::Stop,
         IconMark::View,
         IconMark::Pin,
+        IconMark::Selection,
     ];
 
     fn list(node: &crate::tree::ViewNode) -> &DrawList {
