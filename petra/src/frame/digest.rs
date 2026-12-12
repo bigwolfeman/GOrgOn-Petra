@@ -340,6 +340,7 @@ pub fn hash_paint_content(content: &PaintContent) -> u64 {
         tokens,
         caret,
         canvas,
+        raster,
         selection,
         insertion,
         // Dropped, and the only field here that is: the Markdown a picture
@@ -532,6 +533,14 @@ pub fn hash_paint_content(content: &PaintContent) -> u64 {
     if let Some(key) = custom_key {
         w.text("custom_key");
         w.text(key);
+    }
+    // A canvas's raster, last, and only when there is one, for the same
+    // reason again. Its digest covers the size, the palette's token names
+    // and every cell (`crate::tree::Raster::digest`), so the picture is in
+    // the frame's identity, not only its presence.
+    if let Some(raster) = raster {
+        w.text("raster");
+        w.u64(raster.digest());
     }
     truncate64(&blake3::hash(&w.finish()))
 }
@@ -1525,6 +1534,18 @@ mod tests {
         }
     }
 
+    fn a_raster(cells: &[u8], ink: &str) -> std::sync::Arc<crate::tree::Raster> {
+        std::sync::Arc::new(
+            crate::tree::Raster::new(
+                2,
+                2,
+                vec![crate::token::TokenName::new(ink).expect("token")],
+                cells.into(),
+            )
+            .expect("raster"),
+        )
+    }
+
     fn rich_content() -> PaintContent {
         let mut tokens = BTreeMap::new();
         tokens.insert("background".to_owned(), "surface.raised".to_owned());
@@ -1547,6 +1568,7 @@ mod tests {
             tokens,
             caret: None,
             canvas: None,
+            raster: None,
             selection: None,
             insertion: None,
             markdown: None,
@@ -2043,6 +2065,17 @@ mod tests {
             // and are the claim the whole `canvas` payload exists to make —
             // that a canvas's *picture* is in the digest, not its name.
             ("canvas: appeared", |c| c.canvas = Some(a_draw_list())),
+            // The raster: its presence, one cell, and one palette name each
+            // move the digest, so the picture is in the frame's identity.
+            ("raster: appeared", |c| {
+                c.raster = Some(a_raster(&[0, 1, 1, 0], "text.primary"))
+            }),
+            ("raster: one cell", |c| {
+                c.raster = Some(a_raster(&[0, 1, 1, 1], "text.primary"))
+            }),
+            ("raster: one palette name", |c| {
+                c.raster = Some(a_raster(&[0, 1, 1, 0], "text.secondary"));
+            }),
             ("canvas: one moved rect edge", |c| {
                 c.canvas = Some(mutate_canvas(|commands| {
                     if let Command::Rect { rect, .. } = &mut commands[1] {
@@ -2233,6 +2266,7 @@ mod tests {
             tokens: BTreeMap::new(),
             caret: None,
             canvas: None,
+            raster: None,
             selection: None,
             insertion: None,
             markdown: None,
@@ -2253,6 +2287,7 @@ mod tests {
             tokens: BTreeMap::new(),
             caret: None,
             canvas: None,
+            raster: None,
             selection: None,
             insertion: None,
             markdown: None,
@@ -2270,6 +2305,7 @@ mod tests {
             tokens: BTreeMap::new(),
             caret: None,
             canvas: None,
+            raster: None,
             selection: None,
             insertion: None,
             markdown: None,
@@ -2292,6 +2328,7 @@ mod tests {
             tokens,
             caret: None,
             canvas: None,
+            raster: None,
             selection: None,
             insertion: None,
             markdown: None,

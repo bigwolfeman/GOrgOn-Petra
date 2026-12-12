@@ -1158,6 +1158,7 @@ fn check_node(
 
     check_opacity(node, &mut push);
     check_text_scale(node, &mut push);
+    check_offset(node, &mut push);
     check_padding(node, &mut push);
     check_text_runs(node, &mut push);
     check_transition(node, registry, &mut push);
@@ -1366,6 +1367,19 @@ fn check_text_scale(node: &ViewNode, push: &mut impl FnMut(Violation)) {
             prop: "text_scale",
             value: format!("{scale}"),
             expected: "a finite value above 0",
+        });
+    }
+}
+
+/// A declared `offset` is finite on both axes.
+fn check_offset(node: &ViewNode, push: &mut impl FnMut(Violation)) {
+    if let Some([dx, dy]) = node.props.offset
+        && !(dx.is_finite() && dy.is_finite())
+    {
+        push(Violation::ValueOutOfRange {
+            prop: "offset",
+            value: format!("[{dx}, {dy}]"),
+            expected: "two finite values",
         });
     }
 }
@@ -2882,6 +2896,28 @@ mod tests {
                 prop: "rows[].weight",
                 value: "NaN".into(),
                 expected: "a finite weight greater than zero",
+            }
+        );
+    }
+
+    /// An `offset` that is not finite is refused; a finite one, negative
+    /// included, is accepted.
+    #[test]
+    fn an_offset_that_is_not_finite_is_refused() {
+        let node = |offset| {
+            ViewNode::new(NodeKind::Stack, "s").with_props(Props {
+                offset: Some(offset),
+                ..Props::default()
+            })
+        };
+        assert!(validate(&node([0.0, -8.0]), &Registry::new()).is_ok());
+        let err = validate(&node([f32::NAN, 0.0]), &Registry::new()).unwrap_err();
+        assert_eq!(
+            err.as_slice()[0].violation,
+            Violation::ValueOutOfRange {
+                prop: "offset",
+                value: "[NaN, 0]".into(),
+                expected: "two finite values",
             }
         );
     }

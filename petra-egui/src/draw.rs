@@ -667,6 +667,15 @@ impl<'a> Ink<'a> {
 }
 
 impl Ink<'_> {
+    /// The colour a token name paints in: the node's binding for the name
+    /// under the derived state first, then the theme under the winning
+    /// name. `None` when the theme has no such colour.
+    #[must_use]
+    pub fn token(&self, name: &str) -> Option<Color32> {
+        let name = resolve_slot(self.tokens, name, self.state).unwrap_or(name);
+        self.colors.color(name)
+    }
+
     /// Resolve one colour reference: the node's binding for the name under
     /// the derived state first, then the theme under the winning name.
     ///
