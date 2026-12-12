@@ -221,6 +221,52 @@ fn a_raw_claim_gets_the_bound_chord_and_the_reserved_chord_escapes_it() {
     );
 }
 
+/// A passing reserved chord (a shell command the shell reserved so a raw
+/// field cannot swallow it) escapes the raw claim's delivery, but focus stays
+/// in the claim: the command it runs sees the focus the operator pressed it
+/// in. Only an escape chord (US-6) hands focus back to the shell.
+#[test]
+fn a_passing_reserved_chord_skips_the_raw_claim_and_leaves_focus_in_it() {
+    let (ctx, mut host) = boot(ShellApp::default());
+    let ctrl_j = Chord {
+        key: KeyCode::Char('j'),
+        modifiers: petra_ctrl(),
+    };
+    host.set_reserved_chords(gorgon_petra::keymap::ReservedChords::default().passing([ctrl_j]));
+    step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
+    assert_eq!(host.state().focused.as_deref(), Some("/root/term"));
+
+    let handled_before = host.app().handled.len();
+    step(&ctx, &mut host, key_press(Key::J, egui_ctrl()));
+    assert_eq!(
+        host.app().handled.len(),
+        handled_before,
+        "the raw claimant never receives a reserved chord: {:?}",
+        host.app().handled
+    );
+    assert!(
+        host.app()
+            .decided
+            .iter()
+            .any(|l| l.starts_with("bound:") && l.contains("reserved")),
+        "the shell hears the chord: {:?}",
+        host.app().decided
+    );
+    assert_eq!(
+        host.state().focused.as_deref(),
+        Some("/root/term"),
+        "a passing chord leaves focus in the claim"
+    );
+
+    // The escape chord in the same set still leaves.
+    step(&ctx, &mut host, key_press(Key::Escape, Modifiers::SHIFT));
+    assert_eq!(
+        host.state().focused.as_deref(),
+        Some("/root/shell"),
+        "the escape chord returns focus to the shell (US-6)"
+    );
+}
+
 /// The other side of US-6: focus that sits in no raw claim is already the
 /// shell's, so a reserved chord leaves it where it is. A shell reserves its
 /// own chords so a text field cannot swallow them, and before this rule each

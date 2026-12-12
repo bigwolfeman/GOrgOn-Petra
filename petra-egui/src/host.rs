@@ -360,6 +360,19 @@ pub trait App: RowSource {
         None
     }
 
+    /// Whether this application wants the system clipboard pasted, taken
+    /// and cleared: a Paste row of a menu, which has no keystroke of its
+    /// own for the window to turn into a paste.
+    ///
+    /// Asked once per pass with [`App::clipboard_request`]. The host asks
+    /// the window for the clipboard; its text arrives on a later pass as
+    /// `InputEvent::Paste`, to whatever holds focus then.
+    ///
+    /// The default asks for nothing.
+    fn paste_request(&mut self) -> bool {
+        false
+    }
+
     /// A host-clock time this application wants another pass at, in the
     /// seconds [`App::tick`] is handed.
     ///
@@ -464,17 +477,6 @@ pub trait App: RowSource {
     ///
     /// The default asks for nothing.
     fn close_request(&mut self) -> bool {
-        false
-    }
-
-    /// Whether the application wants the system clipboard pasted now. On
-    /// `true` the host asks the window for it
-    /// (`egui::ViewportCommand::RequestPaste`), and the text arrives on a
-    /// later pass as [`InputEvent::Paste`], routed to the focused node, the
-    /// same paste the platform's own shortcut delivers. A menu's Paste row
-    /// needs this: the clipboard is the window's to read. Asked once per
-    /// pass; the default never asks.
-    fn paste_request(&mut self) -> bool {
         false
     }
 
@@ -3455,14 +3457,23 @@ impl<A: App> Host<A> {
                         self.app
                             .handle(&ended.event(), &ended.route(), self.last_frame.as_ref());
                     }
-                    if let Route::Reserved { claimant, .. } = &routing.outcome.route {
+                    if let Route::Reserved { chord, claimant } = &routing.outcome.route {
                         // US-6, the shell's to perform: dismiss what a press
                         // outside would have dismissed, hand focus back to
                         // the shell when the chord escaped a raw claim, and
                         // leave the chord itself undelivered — "the reserved
                         // chord never reaches the raw receiver" is this arm
                         // existing (SC-004, second half).
-                        let escaped = claimant.is_some();
+                        // Only an escape chord leaves the claim. A passing
+                        // chord (a shell command the shell reserved so a raw
+                        // field cannot swallow it) keeps focus where the
+                        // operator pressed it, so the command it runs reads
+                        // the true focus.
+                        let escaped = claimant.is_some()
+                            && self
+                                .pointer
+                                .reserved()
+                                .is_some_and(|reserved| reserved.is_escape(*chord));
                         let dismiss: Vec<String> = self
                             .last_scopes
                             .iter()
@@ -3478,10 +3489,7 @@ impl<A: App> Host<A> {
                             self.app.dismissed(&dismiss);
                         }
                         // Focus outside a raw claim is already the
-                        // shell's, so it stays where the operator put it. A
-                        // shell that reserves its own chords (so a text field
-                        // cannot swallow them) would otherwise lose focus to
-                        // the first control on every chord.
+                        // shell's, so it stays where the operator put it.
                         if escaped && self.return_focus_to_shell() {
                             invalidate = true;
                         }

@@ -578,6 +578,8 @@ pub struct PaintReport {
     pub customs: usize,
     /// Canvases that emitted at least one shape from their draw list.
     pub canvases: usize,
+    /// Canvas rasters drawn ([`gorgon_petra::tree::Raster`]).
+    pub rasters: usize,
     /// `Sprite` commands, across every canvas, whose asset did not resolve.
     ///
     /// Its own term rather than a line in [`PaintReport::undrawn`], because

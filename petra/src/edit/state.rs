@@ -20,6 +20,7 @@ use super::transaction::{Assoc, Change, EditRecord, Transaction};
 
 mod lines;
 mod multi;
+mod text;
 
 /// The editor's settings (spec 006 FR-026).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +37,9 @@ pub struct EditorConfig {
     /// The language's line comment (`//`, `#`, `--`), set by the host from
     /// the file's grammar. [`None`] makes Ctrl+/ do nothing.
     pub line_comment: Option<&'static str>,
+    /// The language's block comment pair (`/*`, `*/`), set by the host from
+    /// the file's grammar. [`None`] makes the block comment do nothing.
+    pub block_comment: Option<(&'static str, &'static str)>,
 }
 
 impl Default for EditorConfig {
@@ -46,6 +50,7 @@ impl Default for EditorConfig {
             undo_merge_ms: 1000,
             auto_close: true,
             line_comment: None,
+            block_comment: None,
         }
     }
 }
@@ -98,6 +103,9 @@ pub struct EditorState {
     /// The last Ctrl+D started from a lone caret, so it matches whole
     /// words; cleared by any other selection change.
     match_whole_word: bool,
+    /// The carets before each recent caret move, newest last, for cursor
+    /// undo.
+    cursor_history: Vec<Selections>,
 }
 
 impl Default for EditorState {
@@ -122,6 +130,7 @@ impl EditorState {
             auto_closed: Vec::new(),
             rows: RowLayout::default(),
             match_whole_word: false,
+            cursor_history: Vec::new(),
         }
     }
 
@@ -283,7 +292,12 @@ impl EditorState {
         ) {
             self.match_whole_word = false;
         }
+        let carets_before =
+            (!matches!(command, EditCommand::CursorUndo)).then(|| self.selections.clone());
         let mut outcome = self.apply_one(command, now_ms);
+        if let Some(before) = carets_before {
+            self.remember_carets(before, &outcome);
+        }
         if self.records.len() > mark {
             self.rows.edited(&self.records[mark..], &self.buffer);
         }
@@ -312,6 +326,8 @@ impl EditorState {
                 | EditCommand::ToggleCaret { .. }
                 | EditCommand::ColumnSelect { .. }
                 | EditCommand::JumpToBracket
+                | EditCommand::ExpandLineSelection
+                | EditCommand::CursorUndo
         ) {
             self.forget_auto_closed();
         }
@@ -414,6 +430,13 @@ impl EditorState {
             EditCommand::Fold { folds } => self.fold(&folds),
             EditCommand::Unfold { line } => self.unfold(line),
             EditCommand::UnfoldAll => self.unfold_all(),
+            EditCommand::ExpandLineSelection => self.expand_line_selection(),
+            EditCommand::InsertLine { above } => self.insert_line(above, now_ms),
+            EditCommand::TransformCase(to) => self.transform_case(to, now_ms),
+            EditCommand::SortLines { descending } => self.sort_lines(descending, now_ms),
+            EditCommand::JoinLines => self.join_lines(now_ms),
+            EditCommand::ToggleBlockComment => self.toggle_block_comment(now_ms),
+            EditCommand::CursorUndo => self.cursor_undo(),
         }
     }
 

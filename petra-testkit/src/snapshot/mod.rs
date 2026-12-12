@@ -653,17 +653,25 @@ mod tests {
     /// Logical window size every test runs at.
     const WINDOW: Size = Size::new(200.0, 120.0);
 
-    fn sized(mut input: RawInput) -> RawInput {
+    fn sized(input: RawInput) -> RawInput {
+        sized_to(input, WINDOW)
+    }
+
+    fn sized_to(mut input: RawInput, window: Size) -> RawInput {
         input.screen_rect = Some(egui::Rect::from_min_size(
             Pos2::ZERO,
-            egui::vec2(WINDOW.w, WINDOW.h),
+            egui::vec2(window.w, window.h),
         ));
         input
     }
 
     fn headless() -> Context {
+        headless_at(WINDOW)
+    }
+
+    fn headless_at(window: Size) -> Context {
         let ctx = Context::default();
-        ctx.run_ui(sized(RawInput::default()), |_| {})
+        ctx.run_ui(sized_to(RawInput::default(), window), |_| {})
             .drop_without_applying_deltas();
         ctx
     }
@@ -690,7 +698,11 @@ mod tests {
     }
 
     fn one_pass<A: App>(ctx: &Context, host: &mut Host<A>) -> Pass {
-        let output = ctx.run_ui(sized(RawInput::default()), |_| host.pass(ctx));
+        one_pass_at(ctx, host, WINDOW)
+    }
+
+    fn one_pass_at<A: App>(ctx: &Context, host: &mut Host<A>, window: Size) -> Pass {
+        let output = ctx.run_ui(sized_to(RawInput::default(), window), |_| host.pass(ctx));
         let frame = host.frame().expect("a pass leaves a frame").clone();
         Pass { output, frame }
     }
@@ -1171,7 +1183,7 @@ mod tests {
     /// The marks [`Sheet`] lays out: the version-control glyphs and the
     /// marks they sit beside in a row, then the file-tree marks, so a reader
     /// compares them at 1x.
-    const SHEET_MARKS: [gorgon_petra::component::IconMark; 60] = {
+    const SHEET_MARKS: [gorgon_petra::component::IconMark; 61] = {
         use gorgon_petra::component::IconMark as M;
         [
             M::Circle,
@@ -1232,6 +1244,7 @@ mod tests {
             M::ReplaceAll,
             M::Stop,
             M::View,
+            M::Selection,
             M::Edit,
             M::Copy,
         ]
@@ -1240,6 +1253,10 @@ mod tests {
     /// Marks to a row on the sheet: ten 16-unit marks and their gaps fill the
     /// 200-unit test window, and six rows fill its 120.
     const SHEET_PER_ROW: usize = 10;
+
+    /// The sheet's window: tall enough for every row of [`SHEET_MARKS`] at
+    /// 16 units and a gap each.
+    const SHEET_WINDOW: Size = Size::new(200.0, 160.0);
 
     /// [`SHEET_PER_ROW`] marks to a row, 16 units each with a `spacing.xs`
     /// gap, on `surface.base`.
@@ -1300,11 +1317,11 @@ mod tests {
         let dir = std::env::var_os("PETRA_SHOT_DIR").map(std::path::PathBuf::from);
         let background = token_rgb(dark, "surface.base");
         for scale in [1.0_f32, 4.0] {
-            let ctx = headless();
+            let ctx = headless_at(SHEET_WINDOW);
             ctx.set_pixels_per_point(scale);
             let mut host = Host::new(&ctx, Sheet, Presenter::new(dark()));
-            drop(one_pass(&ctx, &mut host));
-            let pass = one_pass(&ctx, &mut host);
+            drop(one_pass_at(&ctx, &mut host, SHEET_WINDOW));
+            let pass = one_pass_at(&ctx, &mut host, SHEET_WINDOW);
             let mut snapshotter = shared();
             let shot = shoot(&mut snapshotter, &ctx, &pass.output, &pass.frame, None);
             drop(snapshotter);
