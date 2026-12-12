@@ -589,6 +589,10 @@ pub fn document_tab(key: impl Into<Key>, label: impl Into<String>, selected: boo
     // The indicator owns the top edge, so focus takes the bottom one, as on
     // a contained tab.
     node.semantics.focus_figure = FocusFigure::BarInside;
+    // A pressed or dragged tab shows only its selection marks; the bar
+    // appears when a key moves focus here. The reference editors draw no
+    // focus mark on a clicked tab (operator decision 2026-12-11).
+    node.semantics.focus_quiet_on_press = true;
     node
 }
 
@@ -1512,6 +1516,10 @@ mod tests {
             );
         }
         assert!(on.semantics.selected && !off.semantics.selected);
+        assert!(
+            on.semantics.focus_quiet_on_press && off.semantics.focus_quiet_on_press,
+            "a pressed document tab shows only its selection marks"
+        );
         let bar = |tab: &ViewNode| {
             tab.children
                 .iter()
