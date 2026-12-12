@@ -303,6 +303,36 @@ pub(super) fn diamond_filled(s: f32, color: ColorRef) -> Vec<Command> {
     )]
 }
 
+/// A bulb: a ring of glass about (16, 12) on a neck, and two cap bars
+/// under it. With `spark`, the glass moves left and a four-point spark
+/// stands at the upper right, two convex rhombi crossed (a filled path must
+/// be convex).
+pub(super) fn lightbulb(spark: bool, s: f32, color: ColorRef) -> Vec<Command> {
+    let dx = if spark { -3.0 } else { 0.0 };
+    let paint = Paint::filled(color.clone());
+    let mut out = vec![
+        ring(pt(16.0 + dx, 12.0), 8.0, s, color),
+        // The neck: the glass narrows to the cap.
+        snapped_bar(12.0 + dx, 20.0, 20.0 + dx, 22.0, s, paint.clone()),
+        snapped_bar(11.0 + dx, 24.0, 21.0 + dx, 26.0, s, paint.clone()),
+        snapped_bar(13.0 + dx, 28.0, 19.0 + dx, 30.0, s, paint.clone()),
+    ];
+    if spark {
+        let (x, y, a, b) = (26.0, 6.0, 5.0, 1.5);
+        out.push(filled_poly(
+            &[pt(x, y - a), pt(x + b, y), pt(x, y + a), pt(x - b, y)],
+            s,
+            paint.clone(),
+        ));
+        out.push(filled_poly(
+            &[pt(x - a, y), pt(x, y - b), pt(x + a, y), pt(x, y + b)],
+            s,
+            paint,
+        ));
+    }
+    out
+}
+
 /// A filled disc with a bar under it: a graph's first node.
 pub(super) fn disc_on_bar(s: f32, color: ColorRef) -> Vec<Command> {
     vec![

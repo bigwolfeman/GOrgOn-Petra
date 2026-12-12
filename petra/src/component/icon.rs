@@ -647,6 +647,12 @@ pub enum IconMark {
     DiamondFilled,
     /// A filled disc with a bar under it. Petra's own.
     DiscOnBar,
+    /// A bulb: a ring of glass on a neck and two cap bars. Petra's own,
+    /// after Carbon `idea`; a code action menu's fix row wears it.
+    Lightbulb,
+    /// [`IconMark::Lightbulb`] with a four-point spark at its upper right:
+    /// the preferred fix. The spark is the shape that tells them apart.
+    LightbulbSpark,
     /// Carbon `document--add`: [`IconMark::Document`]'s sheet without its
     /// text lines, a `+` badge at its lower right (a new file).
     DocumentAdd,
@@ -947,6 +953,8 @@ fn draw_list(mark: IconMark, boxed: IconBox, tone: IconTone) -> DrawList {
         IconMark::CircleExclamation => signs::circle_exclamation(size / 32.0, color),
         IconMark::DiamondFilled => signs::diamond_filled(size / 32.0, color),
         IconMark::DiscOnBar => signs::disc_on_bar(size / 32.0, color),
+        IconMark::Lightbulb => signs::lightbulb(false, size / 32.0, color),
+        IconMark::LightbulbSpark => signs::lightbulb(true, size / 32.0, color),
         IconMark::DocumentAdd => actions::document_add(size / 32.0, color),
         IconMark::FolderAdd => actions::folder_add(size / 32.0, color),
         IconMark::FolderMoveTo => actions::folder_move_to(size / 32.0, color),
@@ -1930,7 +1938,7 @@ mod tests {
     use crate::draw::{ColorRef, Command, DrawList};
     use crate::tree::NodeKind;
 
-    const EVERY_MARK: [IconMark; 87] = [
+    const EVERY_MARK: [IconMark; 89] = [
         IconMark::CaretLeft,
         IconMark::CaretRight,
         IconMark::CaretDown,
@@ -2008,6 +2016,8 @@ mod tests {
         IconMark::CircleExclamation,
         IconMark::DiamondFilled,
         IconMark::DiscOnBar,
+        IconMark::Lightbulb,
+        IconMark::LightbulbSpark,
         IconMark::DocumentAdd,
         IconMark::FolderAdd,
         IconMark::FolderMoveTo,
@@ -2607,6 +2617,8 @@ mod tests {
             IconMark::CircleExclamation,
             IconMark::DiamondFilled,
             IconMark::DiscOnBar,
+            IconMark::Lightbulb,
+            IconMark::LightbulbSpark,
             IconMark::ErrorFilled,
             IconMark::Folder,
         ]);

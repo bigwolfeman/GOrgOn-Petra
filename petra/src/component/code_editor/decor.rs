@@ -170,6 +170,13 @@ pub enum GutterMark {
     Breakpoint,
     /// Where a breakpoint would go: a faint disc.
     BreakpointReady,
+    /// Fixes exist for the line: a bulb on a short base. It takes the
+    /// glyph lane from the line's severity glyph, as the reference editor's
+    /// bulb does; the squiggle keeps the severity in the text.
+    Lightbulb,
+    /// A preferred fix exists: the bulb with a four-point spark at its
+    /// upper right, a shape apart from [`Self::Lightbulb`] without its hue.
+    LightbulbAutofix,
 }
 
 impl GutterMark {
@@ -179,7 +186,13 @@ impl GutterMark {
     pub fn in_glyph_lane(self) -> bool {
         matches!(
             self,
-            Self::Error | Self::Warning | Self::Info | Self::Breakpoint | Self::BreakpointReady
+            Self::Error
+                | Self::Warning
+                | Self::Info
+                | Self::Breakpoint
+                | Self::BreakpointReady
+                | Self::Lightbulb
+                | Self::LightbulbAutofix
         )
     }
 
@@ -191,14 +204,21 @@ impl GutterMark {
                 Some(Lane::Left)
             }
             Self::Error | Self::Warning | Self::Info => Some(Lane::Right),
-            Self::Breakpoint | Self::BreakpointReady => None,
+            Self::Breakpoint | Self::BreakpointReady | Self::Lightbulb | Self::LightbulbAutofix => {
+                None
+            }
         }
     }
 
     /// The ruler shape, as [`RangeKind`] has one.
     fn tick(self) -> Tick {
         match self {
-            Self::Added | Self::Error | Self::Breakpoint | Self::BreakpointReady => Tick::Full,
+            Self::Added
+            | Self::Error
+            | Self::Breakpoint
+            | Self::BreakpointReady
+            | Self::Lightbulb
+            | Self::LightbulbAutofix => Tick::Full,
             Self::Modified | Self::Warning => Tick::Half,
             Self::DeletedAbove | Self::DeletedBelow | Self::Info => Tick::Wedge,
         }
@@ -212,10 +232,17 @@ impl GutterMark {
             Self::Error | Self::Breakpoint | Self::BreakpointReady => ERROR_INK,
             Self::Warning => WARNING_INK,
             Self::Info => INFO_INK,
+            Self::Lightbulb => BULB_INK,
+            Self::LightbulbAutofix => AUTOFIX_INK,
         }
     }
 }
 
+/// The bulb: the warning hue, as the reference editor's bulb is yellow.
+const BULB_INK: &str = "support-warning";
+/// The preferred-fix bulb: the accent, as the reference editor's is blue;
+/// the spark is the channel that holds the meaning.
+const AUTOFIX_INK: &str = "accent.primary";
 const ADDED_INK: &str = "syntax.diff.plus";
 const MODIFIED_INK: &str = "accent.primary";
 const DELETED_INK: &str = "syntax.diff.minus";
@@ -563,6 +590,17 @@ pub fn glyph_list(marks: &[GutterMark], height: f32, scale: f32) -> Arc<DrawList
         .filter(|m| m.in_glyph_lane())
         .collect();
     lane.sort_by_key(|m| std::cmp::Reverse(*m));
+    let bulb = lane
+        .iter()
+        .any(|m| matches!(m, GutterMark::Lightbulb | GutterMark::LightbulbAutofix));
+    if bulb {
+        lane.retain(|m| {
+            !matches!(
+                m,
+                GutterMark::Error | GutterMark::Warning | GutterMark::Info
+            )
+        });
+    }
     for mark in lane {
         match mark {
             GutterMark::Error => commands.push(poly(
@@ -596,6 +634,47 @@ pub fn glyph_list(marks: &[GutterMark], height: f32, scale: f32) -> Arc<DrawList
                 });
                 if ready {
                     commands.push(Command::Pop);
+                }
+            }
+            GutterMark::Lightbulb | GutterMark::LightbulbAutofix => {
+                let paint = || filled(mark.ink());
+                // The glass: a disc above centre. The base: a short bar
+                // under it with a gap, as a bulb's screw cap.
+                let glass = r * 0.8;
+                let gy = cy - r * 0.3;
+                commands.push(Command::Ellipse {
+                    center: Point::new(cx, gy),
+                    radii: Size::new(glass, glass),
+                    paint: paint(),
+                });
+                commands.push(rect(
+                    cx - glass * 0.5,
+                    gy + glass * 0.7,
+                    glass,
+                    glass * 0.55,
+                    paint(),
+                ));
+                commands.push(rect(
+                    cx - glass * 0.35,
+                    gy + glass * 1.4,
+                    glass * 0.7,
+                    glass * 0.3,
+                    paint(),
+                ));
+                if mark == GutterMark::LightbulbAutofix {
+                    // A four-point spark at the upper right: two thin
+                    // rhombi crossed, as a filled path must be convex.
+                    let (sx, sy, a, b) = (cx + r * 1.05, cy - r * 1.05, r * 0.55, r * 0.16);
+                    commands.push(poly(
+                        &[(sx, sy - a), (sx + b, sy), (sx, sy + a), (sx - b, sy)],
+                        paint(),
+                        true,
+                    ));
+                    commands.push(poly(
+                        &[(sx - a, sy), (sx, sy - b), (sx + a, sy), (sx, sy + b)],
+                        paint(),
+                        true,
+                    ));
                 }
             }
             _ => {}
@@ -783,7 +862,7 @@ pub fn overview_ruler(
 #[cfg(test)]
 mod tests {
     use super::{
-        Decorations, GutterMark, Lane, Layer, RangeKind, RulerMark, Tick, change_list,
+        Decorations, GutterMark, Lane, Layer, RangeKind, RulerMark, Tick, change_list, glyph_list,
         overview_ruler,
     };
     use crate::edit::{EditCommand, EditorConfig, EditorState};
@@ -893,5 +972,23 @@ mod tests {
         assert_eq!(added.len(), 1);
         assert!(modified.len() > 3, "a hatch is several stripes");
         assert_ne!(added.commands(), deleted.commands());
+    }
+
+    /// The bulb takes the glyph lane from a severity glyph on its line; the
+    /// preferred-fix bulb adds its spark, a shape the plain bulb lacks; and
+    /// neither marks the overview ruler.
+    #[test]
+    fn the_bulb_takes_the_lane_and_the_spark_sets_the_autofix_apart() {
+        let one = |marks: &[GutterMark]| glyph_list(marks, 20.0, 1.0).commands().to_vec();
+        let bulb = one(&[GutterMark::Lightbulb]);
+        assert_eq!(one(&[GutterMark::Error, GutterMark::Lightbulb]), bulb);
+        let autofix = one(&[GutterMark::Warning, GutterMark::LightbulbAutofix]);
+        assert_eq!(
+            autofix.len(),
+            bulb.len() + 2,
+            "the spark is two more shapes"
+        );
+        assert!(GutterMark::Lightbulb.in_glyph_lane());
+        assert_eq!(GutterMark::LightbulbAutofix.lane(), None);
     }
 }

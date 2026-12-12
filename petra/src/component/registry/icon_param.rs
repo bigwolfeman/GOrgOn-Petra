@@ -182,6 +182,11 @@ pub enum IconMarkParam {
     DiamondFilled,
     /// `"disc-on-bar"` on the wire, [`IconMark::DiscOnBar`] in the tree.
     DiscOnBar,
+    /// `"lightbulb"` on the wire, [`IconMark::Lightbulb`] in the tree.
+    Lightbulb,
+    /// `"lightbulb-spark"` on the wire, [`IconMark::LightbulbSpark`] in the
+    /// tree.
+    LightbulbSpark,
     /// `"document-add"` on the wire, [`IconMark::DocumentAdd`] in the tree.
     DocumentAdd,
     /// `"folder-add"` on the wire, [`IconMark::FolderAdd`] in the tree.
@@ -284,6 +289,8 @@ impl From<IconMarkParam> for IconMark {
             IconMarkParam::CircleExclamation => IconMark::CircleExclamation,
             IconMarkParam::DiamondFilled => IconMark::DiamondFilled,
             IconMarkParam::DiscOnBar => IconMark::DiscOnBar,
+            IconMarkParam::Lightbulb => IconMark::Lightbulb,
+            IconMarkParam::LightbulbSpark => IconMark::LightbulbSpark,
             IconMarkParam::DocumentAdd => IconMark::DocumentAdd,
             IconMarkParam::FolderAdd => IconMark::FolderAdd,
             IconMarkParam::FolderMoveTo => IconMark::FolderMoveTo,
@@ -324,6 +331,7 @@ macro_rules! icon_mark_luau {
          \"arrows-loop\" | \"square-ellipsis\" | \"sieve\" | \"hourglass\" | \
          \"octagon-cross\" | \"octagon-bar\" | \"folder-cracked\" | \"folder-person\" | \
          \"cloud\" | \"circle-exclamation\" | \"diamond-filled\" | \"disc-on-bar\" | \
+         \"lightbulb\" | \"lightbulb-spark\" | \
          \"document-add\" | \"folder-add\" | \"folder-move-to\" | \"trash-can\" | \"undo\" | \
          \"collapse-all\" | \"replace\" | \"replace-all\" | \"stop\" | \"view\""
     };
