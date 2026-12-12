@@ -489,6 +489,11 @@ pub struct PaintContent {
     /// (`contracts/draw-list.md` §4), and a canvas is hosted only when it
     /// draws a `Sprite`, whose decoded pixels the digest genuinely cannot see.
     pub canvas: Option<Arc<DrawList>>,
+    /// The raster a [`crate::tree::NodeKind::Canvas`] draws under its list,
+    /// `None` for every other kind. Digest-visible through
+    /// [`crate::tree::Raster::digest`], so it is never hosted; a canvas
+    /// rebuilds it to change it, so it repaints itself like a draw list.
+    pub raster: Option<Arc<crate::tree::Raster>>,
     /// The byte range of [`TextPaint::text`] the operator has selected, in
     /// this node's own string.
     ///
@@ -593,6 +598,7 @@ impl PaintContent {
             // zero shortcut in `hash_paint_content` would make every one of
             // those shapes invisible to the digest if it were.
             && self.canvas.is_none()
+            && self.raster.is_none()
             // And once more for the selection. A highlighted run is a
             // different picture from an unhighlighted one; a payload that
             // carried only a selection would hash to zero without this line
@@ -641,6 +647,7 @@ impl PaintContent {
                 && self.custom.is_none()
                 && self.caret.is_none()
                 && self.canvas.is_none()
+                && self.raster.is_none()
                 && self.selection.is_none()
                 && self.tokens.keys().any(|key| key.contains(STATE_SEPARATOR))
                 && self.tokens.keys().all(|key| {
@@ -723,7 +730,7 @@ impl PaintContent {
         // its list to change anything, so it is always a surface that could
         // have asked for the repaint the ambient ledger is trying to attribute
         // (FR-030).
-        self.is_hosted() || self.canvas.is_some()
+        self.is_hosted() || self.canvas.is_some() || self.raster.is_some()
     }
 }
 
@@ -1400,6 +1407,7 @@ mod tests {
                     tokens,
                     caret: None,
                     canvas: None,
+                    raster: None,
                     selection: None,
                     insertion: None,
                     markdown: None,

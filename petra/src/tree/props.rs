@@ -1321,6 +1321,12 @@ pub struct Props {
     /// `NodeKind::Canvas` alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub canvas: Option<std::sync::Arc<crate::draw::DrawList>>,
+    /// An indexed-colour picture a `canvas` draws scaled into its rect,
+    /// under its draw list. See [`crate::tree::Raster`]: one texture for a
+    /// picture of any size, where a draw list would pass its command bound.
+    /// Read for `NodeKind::Canvas` alone, like [`Props::canvas`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raster: Option<std::sync::Arc<crate::tree::Raster>>,
     /// The Markdown this node's picture stands for, when a reader copies it.
     ///
     /// A node that draws a mark in place of a character has no text for the
@@ -1391,6 +1397,20 @@ pub struct Props {
     /// zoom from the window zoom a host applies through its display scale.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_scale: Option<f32>,
+    /// Draw this node and everything under it moved by `[dx, dy]` logical
+    /// units from where its parent placed it: SwiftUI's `offset`. Layout is
+    /// untouched, so siblings stand where they would without it. With
+    /// [`Props::clipped`] on an ancestor it slides content out of a box: a
+    /// row moved up by `d` inside a clipped box `d` shorter than the row
+    /// shows the row with its top `d` cut off. Validation refuses a
+    /// component that is not finite; layout reads one as `0`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<[f32; 2]>,
+    /// Clip this node and everything under it to the rect its parent placed
+    /// it in: SwiftUI's `clipped`. A child larger than the node, or moved by
+    /// [`Props::offset`], paints only inside it, and is hit only there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clipped: Option<bool>,
     /// Content insets from this node's own edges. Honoured only by container
     /// kinds (`NodeKind::is_container`) — a leaf has no children to inset,
     /// and `padding` on a leaf is a tree-acceptance violation rather than a
@@ -1538,6 +1558,25 @@ pub enum ScrollIndicators {
     /// of tabs, where a thumb would sit on the selected tab's underline and
     /// a clipped label gave no sign that more lay past it.
     Buttons,
+    /// Draw the cross thumb of a two-axis scroll, and no thumb along its
+    /// axis. For a port that shows its position along the axis itself: an
+    /// editor whose overview ruler is its scrollbar, standing past a
+    /// minimap, as VS Code's is.
+    CrossOnly,
+}
+
+impl ScrollIndicators {
+    /// Whether the thumb along the scrolling axis may draw.
+    #[must_use]
+    pub fn main_thumb(self) -> bool {
+        self == Self::Automatic
+    }
+
+    /// Whether the cross thumb of a two-axis scroll may draw.
+    #[must_use]
+    pub fn cross_thumb(self) -> bool {
+        matches!(self, Self::Automatic | Self::CrossOnly)
+    }
 }
 
 /// Resolved `collection` parameters.

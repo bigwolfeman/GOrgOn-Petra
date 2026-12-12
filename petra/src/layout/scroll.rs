@@ -156,7 +156,10 @@ pub fn measure(
     // already shows the content overflows: `place` lays the content out
     // short of it, so an open offer that answered the content alone would
     // squeeze the content by the gutter.
-    let automatic = scroll.indicators == ScrollIndicators::Automatic;
+    let (main_thumb, cross_thumb) = (
+        scroll.indicators.main_thumb(),
+        scroll.indicators.cross_thumb(),
+    );
     let gutters = Gutters::of(ctx, axis, padding);
     let exact_overflow = |at: Axis| match padded_proposal.axis(at) {
         Proposal::Exact(v) => child_size.along(at) - v.max(0.0) > SCROLL_SLACK,
@@ -168,13 +171,13 @@ pub fn measure(
             Proposal::Unbounded | Proposal::Unspecified
         )
     };
-    let main_gutter = if automatic && exact_overflow(axis) && open(axis.cross()) {
+    let main_gutter = if main_thumb && exact_overflow(axis) && open(axis.cross()) {
         gutters.main
     } else {
         0.0
     };
     let cross_gutter =
-        if automatic && scroll.cross_scroll && exact_overflow(axis.cross()) && open(axis) {
+        if cross_thumb && scroll.cross_scroll && exact_overflow(axis.cross()) && open(axis) {
             gutters.cross
         } else {
             0.0
@@ -237,7 +240,10 @@ pub fn place(
         // only shrinks the port, which can only add overflow), except a
         // one-axis scroll's gutter its content cannot shrink by, which is
         // given back once and not taken again.
-        let automatic = scroll.indicators == ScrollIndicators::Automatic;
+        let (main_thumb, cross_thumb) = (
+            scroll.indicators.main_thumb(),
+            scroll.indicators.cross_thumb(),
+        );
         let (mut main_bar, mut cross_bar) = (false, false);
         // A one-axis scroll cannot scroll across, so a gutter its content
         // cannot shrink by (a strip of tabs as tall as the port) would cut
@@ -283,8 +289,8 @@ pub fn place(
                 content_size.along(axis)
             };
             let overflows = |content: f32, viewport: f32| content - viewport > SCROLL_SLACK;
-            let main_over = automatic && overflows(content_extent, viewport_extent);
-            let cross_over = automatic
+            let main_over = main_thumb && overflows(content_extent, viewport_extent);
+            let cross_over = cross_thumb
                 && scroll.cross_scroll
                 && overflows(
                     content_size.across(axis).max(viewport_size.across(axis)),
@@ -364,7 +370,7 @@ pub fn place(
         // scroll context: the thumb sits on the port, it does not scroll.
         // Each track stops short of the other thumb's gutter, so the two
         // thumbs never cross in the corner.
-        if automatic
+        if main_thumb
             && let Some(rect) = thumb_rect(
                 ctx,
                 gutters.track(slot.rect, axis, cross_bar),
@@ -406,7 +412,7 @@ pub fn place(
         }
         // The cross thumb: the same drawing, along the other edge.
         if scroll.cross_scroll
-            && automatic
+            && cross_thumb
             && let Some(rect) = thumb_rect(
                 ctx,
                 gutters.track(slot.rect, axis.cross(), main_bar),
@@ -562,12 +568,12 @@ fn nav_button(key: &str, mark: crate::component::IconMark, label: &str) -> ViewN
 }
 
 /// The thumb's thickness across the axis.
-const THUMB_THICKNESS: &str = "spacing-02";
+pub(crate) const THUMB_THICKNESS: &str = "spacing-02";
 /// The gap between the thumb and the port's edges. A host's border lies
 /// over the port's edge (a border takes no space), so this is also the gap
 /// to that line: at 2 the thumb sat one pixel off a tile border and read as
 /// a doubled line.
-const THUMB_INSET: &str = "spacing-02";
+pub(crate) const THUMB_INSET: &str = "spacing-02";
 /// The shortest thumb, so a very long list still shows a target.
 const THUMB_MIN_LENGTH: &str = "spacing-05";
 
@@ -2428,6 +2434,41 @@ mod tests {
     /// sits in its own gutter, outside the content's clip, and the two do
     /// not cross in the corner. A one-axis scroll draws no cross thumb
     /// however wide its content.
+    /// `CrossOnly`: the cross thumb draws on its full track and the main
+    /// one does not, nor does its gutter narrow the content.
+    #[test]
+    fn a_cross_only_scroll_draws_the_cross_thumb_alone() {
+        let mut tree = two_axis();
+        tree.props.indicators = Some(crate::tree::ScrollIndicators::CrossOnly);
+        let mut h = Harness::new();
+        let mut sink = PlacementList::new();
+        crate::layout::place(
+            &tree,
+            &mut h.ctx(),
+            &mut KeyPath::root(),
+            Slot::new(Rect::new(0.0, 0.0, 200.0, 100.0)),
+            &mut sink,
+        );
+        let placed = sink.as_slice();
+        assert!(
+            !placed
+                .iter()
+                .any(|p| p.id.ends_with(&format!("/{}", super::INDICATOR_KEY)))
+        );
+        assert!(
+            placed
+                .iter()
+                .any(|p| p.id.ends_with(super::CROSS_INDICATOR_KEY)),
+            "the cross thumb draws"
+        );
+        let row = placed.iter().find(|p| p.id == "/code/row").expect("row");
+        assert!(
+            row.clip.x + row.clip.w > 196.0,
+            "no main gutter: {:?}",
+            row.clip
+        );
+    }
+
     #[test]
     fn a_two_axis_scroll_draws_a_thumb_on_each_axis() {
         let placed = place_two_axis(0.0, 0.0);
