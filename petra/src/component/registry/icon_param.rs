@@ -200,6 +200,8 @@ pub enum IconMarkParam {
     ReplaceAll,
     /// `"stop"` on the wire, [`IconMark::Stop`] in the tree.
     Stop,
+    /// `"view"` on the wire, [`IconMark::View`] in the tree.
+    View,
 }
 
 impl From<IconMarkParam> for IconMark {
@@ -291,6 +293,7 @@ impl From<IconMarkParam> for IconMark {
             IconMarkParam::Replace => IconMark::Replace,
             IconMarkParam::ReplaceAll => IconMark::ReplaceAll,
             IconMarkParam::Stop => IconMark::Stop,
+            IconMarkParam::View => IconMark::View,
         }
     }
 }
@@ -322,6 +325,6 @@ macro_rules! icon_mark_luau {
          \"octagon-cross\" | \"octagon-bar\" | \"folder-cracked\" | \"folder-person\" | \
          \"cloud\" | \"circle-exclamation\" | \"diamond-filled\" | \"disc-on-bar\" | \
          \"document-add\" | \"folder-add\" | \"folder-move-to\" | \"trash-can\" | \"undo\" | \
-         \"collapse-all\" | \"replace\" | \"replace-all\" | \"stop\""
+         \"collapse-all\" | \"replace\" | \"replace-all\" | \"stop\" | \"view\""
     };
 }

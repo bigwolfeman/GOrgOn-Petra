@@ -631,6 +631,157 @@ pub fn document_tab_dirty(
     node
 }
 
+/// The square a [`document_tab_closable`]'s trailing slot takes: a 16-unit
+/// glyph with two on each side, the reference editors' tab close box.
+pub const DOCUMENT_TAB_SLOT: f32 = 20.0;
+
+/// The key of a [`document_tab_closable`]'s close control. A press on the
+/// node keyed this, under a tab, asks to close that tab.
+pub const DOCUMENT_TAB_CLOSE: &str = "close";
+
+/// [`document_tab`] with the reference editors' trailing slot, which the
+/// unsaved mark and the close control share.
+///
+/// The slot is [`DOCUMENT_TAB_SLOT`] square and always there, so a tab does
+/// not change width when what it holds changes. It holds, first match wins:
+///
+/// 1. `show_close`: the close control, keyed [`DOCUMENT_TAB_CLOSE`], a
+///    `Close` glyph in `icon-secondary` with `chrome.hover` under the
+///    pointer. It is a button for the pointer only (click and hover, no
+///    focus), so the strip's Tab order is one stop per tab, as before.
+/// 2. `dirty`: [`document_tab_dirty`]'s round dot, in the label's ink.
+/// 3. nothing.
+///
+/// The caller decides `show_close` (an editor shows it on the active tab
+/// and on the tab under the pointer), because hover is the host's to
+/// follow. A dirty tab's accessible name ends ", unsaved" whatever the slot
+/// shows, so the state is never the dot alone. The tab takes the secondary
+/// press, for a tab menu, and the hover, for the close control.
+pub fn document_tab_closable(
+    key: impl Into<Key>,
+    label: impl Into<String>,
+    selected: bool,
+    dirty: bool,
+    show_close: bool,
+) -> ViewNode {
+    let label = label.into();
+    let mut node = document_tab(key, label.clone(), selected);
+    let ink = if selected { TEXT_PRIMARY } else { TEXT_FAINT };
+    let held = if show_close {
+        let glyph = icon_toned("glyph", IconMark::Close, IconTone::Secondary);
+        let mut close = stack(DOCUMENT_TAB_CLOSE, Axis::Horizontal, None, vec![glyph]);
+        close.props.align = Some(Align::Center);
+        close.props.justify = Some(crate::tree::Justify::Center);
+        close
+            .props
+            .tokens
+            .insert("background@hover".into(), t(CHROME_HOVER));
+        close
+            .interactive(
+                Role::Button,
+                format!("Close {label}"),
+                &[Interaction::Click, Interaction::Hover],
+            )
+            .with_behaviour(Behaviour {
+                intent: Intent::Activate,
+                phase: Phase::OnRelease,
+            })
+    } else if dirty {
+        let dot = super::swatch(
+            "dirty",
+            DIRTY_MARK,
+            DIRTY_MARK,
+            Some(ink),
+            None,
+            Some(crate::token::corner_for(
+                crate::token::CornerRole::Pill,
+                DIRTY_MARK,
+            )),
+        );
+        let mut slot = stack("slot-mark", Axis::Horizontal, None, vec![dot]);
+        slot.props.align = Some(Align::Center);
+        slot.props.justify = Some(crate::tree::Justify::Center);
+        slot
+    } else {
+        stack("slot-empty", Axis::Horizontal, None, vec![])
+    };
+    let held = held.with_constraints(Constraints {
+        horizontal: AxisConstraint {
+            min: Some(DOCUMENT_TAB_SLOT),
+            max: Some(DOCUMENT_TAB_SLOT),
+            priority: 0,
+        },
+        vertical: AxisConstraint {
+            min: Some(DOCUMENT_TAB_SLOT),
+            max: Some(DOCUMENT_TAB_SLOT),
+            priority: 0,
+        },
+    });
+    if let Some(body) = node
+        .children
+        .iter_mut()
+        .find(|child| child.key.as_str() == "body")
+    {
+        let body = std::sync::Arc::make_mut(body);
+        body.props.spacing = Some(t(SPACING_01));
+        // The slot carries its own inset, so the trailing pad halves.
+        body.props.padding = Some(crate::tree::InsetRefs {
+            left: Some(t(SPACING_03)),
+            right: Some(t(SPACING_01)),
+            top: Some(t(SPACING_01)),
+            bottom: Some(t(SPACING_01)),
+        });
+        body.children.push(std::sync::Arc::new(held));
+    }
+    if dirty {
+        node.semantics.label = Some(format!("{label}, unsaved"));
+    }
+    // The tab takes the secondary press too, so an editor can open a tab
+    // menu on it, and the hover, so it can show the close control under the
+    // pointer; a node that does not declare an interaction is unreachable
+    // by it. The middle press routes as a click already.
+    for wanted in [Interaction::SecondaryClick, Interaction::Hover] {
+        if !node.interactions.contains(&wanted) {
+            node.interactions.push(wanted);
+        }
+    }
+    node
+}
+
+/// [`document_tab_bar`] with a run of actions at the strip's trailing end:
+/// the reference editors' editor actions (open preview, split, more).
+///
+/// The tabs scroll in the leading track and the actions sit outside the
+/// scroll, centred on the strip's midline in a fitted trailing track, so a
+/// strip full of tabs never pushes them off. The hairline under the strip
+/// runs under the actions too. With no actions this is [`document_tab_bar`].
+pub fn document_tab_bar_with(
+    key: impl Into<Key>,
+    tabs: Vec<ViewNode>,
+    actions: Vec<ViewNode>,
+) -> ViewNode {
+    let mut bar = document_tab_bar(key, tabs);
+    if actions.is_empty() {
+        return bar;
+    }
+    let viewport = std::mem::take(&mut bar.children);
+    let mut cluster = stack("actions", Axis::Horizontal, None, actions);
+    cluster.props.align = Some(Align::Center);
+    cluster.props.padding = Some(pad(SPACING_01, SPACING_01));
+    let mut grid = ViewNode::new(NodeKind::Grid, "strip").with_props(Props {
+        columns: vec![TrackSize::Weight { weight: 1.0 }, TrackSize::FitContent],
+        // As tall as the tabs: a weighted row would take every unit the
+        // tile offers and push the document below half the tile.
+        rows: vec![TrackSize::FitContent],
+        align: Some(Align::Stretch),
+        ..Props::default()
+    });
+    grid.children = viewport;
+    grid.children.push(std::sync::Arc::new(cluster));
+    bar.children = vec![std::sync::Arc::new(grid)];
+    bar
+}
+
 /// The width of a [`chrome_icon_tab`]: a 16-unit glyph with eight on each
 /// side, the reference editors' side bar view switcher pitch.
 pub const CHROME_ICON_TAB_WIDTH: f32 = 32.0;
@@ -854,6 +1005,99 @@ pub(super) fn indicator_bar(along: Axis, thickness: f32, fill: Option<&str>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn slot_of(tab: &ViewNode) -> &ViewNode {
+        let body = tab
+            .children
+            .iter()
+            .find(|c| c.key.as_str() == "body")
+            .expect("a body");
+        body.children.last().expect("the slot")
+    }
+
+    /// The slot is one square whatever it holds, and holds the close control
+    /// first, the dot second, nothing third.
+    #[test]
+    fn the_close_control_and_the_dirty_dot_share_one_square_slot() {
+        use super::{DOCUMENT_TAB_CLOSE, DOCUMENT_TAB_SLOT, document_tab_closable};
+        let close = document_tab_closable("t", "a.rs", true, true, true);
+        let dot = document_tab_closable("t", "a.rs", false, true, false);
+        let none = document_tab_closable("t", "a.rs", false, false, false);
+        assert!(
+            none.interactions
+                .contains(&crate::tree::Interaction::SecondaryClick),
+            "a tab takes the secondary press, for its menu"
+        );
+        assert!(
+            none.interactions.contains(&crate::tree::Interaction::Hover),
+            "and the hover, for its close control"
+        );
+        assert_eq!(slot_of(&close).key.as_str(), DOCUMENT_TAB_CLOSE);
+        assert_eq!(
+            slot_of(&close).semantics.role,
+            Some(crate::tree::Role::Button)
+        );
+        assert!(
+            !slot_of(&close)
+                .interactions
+                .contains(&crate::tree::Interaction::Focus),
+            "the close control is not a Tab stop"
+        );
+        assert_eq!(slot_of(&dot).key.as_str(), "slot-mark");
+        assert_eq!(slot_of(&none).key.as_str(), "slot-empty");
+        for tab in [&close, &dot, &none] {
+            let slot = slot_of(tab);
+            assert_eq!(slot.constraints.horizontal.min, Some(DOCUMENT_TAB_SLOT));
+            assert_eq!(slot.constraints.horizontal.max, Some(DOCUMENT_TAB_SLOT));
+        }
+        assert_eq!(close.semantics.label.as_deref(), Some("a.rs, unsaved"));
+        assert_eq!(none.semantics.label.as_deref(), Some("a.rs"));
+    }
+
+    /// The actions sit in a fitted track beside the scrolling tabs.
+    #[test]
+    fn a_tab_bar_with_actions_keeps_them_outside_the_scroll() {
+        use super::{document_tab_bar, document_tab_bar_with};
+        let action = super::stack("act", crate::geom::Axis::Horizontal, None, vec![]);
+        let bar = document_tab_bar_with("bar", vec![], vec![action]);
+        let strip = &bar.children[0];
+        assert_eq!(strip.key.as_str(), "strip");
+        assert_eq!(strip.children.len(), 2);
+        assert_eq!(strip.children[0].kind, crate::tree::NodeKind::Scroll);
+        assert_eq!(strip.children[1].key.as_str(), "actions");
+        assert_eq!(
+            document_tab_bar_with("bar", vec![], vec![]),
+            document_tab_bar("bar", vec![]),
+            "no actions is the plain bar"
+        );
+        // The strip is as tall as the plain bar in a tall tile: the actions
+        // never grow it.
+        let tabs = || vec![super::document_tab("t", "main.rs", true)];
+        let act = || {
+            vec![super::stack(
+                "act",
+                crate::geom::Axis::Horizontal,
+                None,
+                vec![],
+            )]
+        };
+        let height = |node: ViewNode| {
+            petrify_lone_at(node, Size { w: 600.0, h: 400.0 })
+                .placements
+                .iter()
+                .find(|p| p.id.ends_with("/bar"))
+                .map(|p| p.rect.h)
+                .expect("the bar is placed")
+        };
+        let plain = height(document_tab_bar("bar", tabs()));
+        let with = height(document_tab_bar_with("bar", tabs(), act()));
+        assert!(
+            (plain - with).abs() < 0.5,
+            "plain {plain}, with actions {with}"
+        );
+        assert!(with < 60.0, "{with}");
+    }
+
     use crate::component::tests::{assert_fits_parent, petrify_lone_at};
     use crate::frame::PetrifiedFrame;
     use crate::geom::Size;

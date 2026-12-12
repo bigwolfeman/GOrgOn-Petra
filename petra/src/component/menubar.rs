@@ -39,12 +39,19 @@
 //! 3. Content — one horizontal `Stack` keyed `content`, children
 //!    stretched on the cross axis, no gap. Callers pass the labels.
 
+use super::list_box::ListBoxSize;
+use super::menu::{MAX_INLINE, MIN_INLINE_ICONS, menu_at};
 use super::stack;
-use super::tokens::{SURFACE_RAISED, t};
+use super::text::text;
+use super::tokens::{
+    CHROME_HOVER, CHROME_RULE, CHROME_SELECTED, CHROME_SIDE, SPACING_02, SPACING_03,
+    SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT, t,
+};
 use crate::geom::{Align as CrossAlign, Axis};
 use crate::tree::{
-    Align, Anchor, ClampRule, Edge, Fit, InputPolicy, Key, Layer, NodeKind, Props, Role, Semantics,
-    Tip, ViewNode,
+    Align, Anchor, AxisConstraint, Behaviour, ClampRule, Constraints, Edge, Fit, FocusFigure,
+    InputPolicy, InsetRefs, Intent, Interaction, Key, Layer, NodeKind, Phase, Props, Role,
+    Semantics, TextWrap, Tip, ViewNode,
 };
 
 /// A horizontal bar of top-level menu labels, docked inside `edge`.
@@ -106,13 +113,177 @@ pub fn menubar_top(
     menubar(key, label, Edge::Top, items)
 }
 
+/// A window's title row height: the reference editors' 30-unit menubar.
+pub const MENUBAR_STRIP_HEIGHT: f32 = 30.0;
+
+/// The widest a [`menubar_menu`] dropdown grows: an editor's menu carries a
+/// long label and a chord on one row, wider than a Carbon menu's 288.
+pub const MENUBAR_MENU_MAX_INLINE: f32 = 360.0;
+
+const _: () = assert!(MENUBAR_MENU_MAX_INLINE > MAX_INLINE);
+
+/// A menubar laid out **in flow**: a window's first row, the title row of
+/// the reference editors, holding [`menubar_menu`] entries.
+///
+/// [`menubar`] docks a popup surface over the page, so the page runs under
+/// it. A desktop editor's menubar is a row of the window instead: the work
+/// area starts below it. This is that row. [`MENUBAR_STRIP_HEIGHT`] tall,
+/// the frame's `chrome.side` fill, a `chrome.rule` hairline under it, and
+/// the entries centred on one midline from the leading edge with a
+/// `spacing-02` inset. `label` is the bar's accessible name (FR-058).
+#[must_use]
+pub fn menubar_strip(
+    key: impl Into<Key>,
+    label: impl Into<String>,
+    items: Vec<ViewNode>,
+) -> ViewNode {
+    let mut node = stack(key, Axis::Horizontal, None, items);
+    node.props.align = Some(CrossAlign::Center);
+    node.props.padding = Some(InsetRefs {
+        left: Some(t(SPACING_02)),
+        right: Some(t(SPACING_02)),
+        ..InsetRefs::default()
+    });
+    node.props
+        .tokens
+        .insert("background".into(), t(CHROME_SIDE));
+    node.props
+        .tokens
+        .insert("border-bottom".into(), t(CHROME_RULE));
+    node.constraints.vertical = AxisConstraint {
+        min: Some(MENUBAR_STRIP_HEIGHT),
+        max: Some(MENUBAR_STRIP_HEIGHT),
+        priority: 0,
+    };
+    node.semantics = Semantics {
+        role: Some(Role::List),
+        label: Some(label.into()),
+        ..Semantics::default()
+    };
+    node
+}
+
+/// One top-level entry of a menubar: its label as a quiet trigger, and
+/// while `open` its dropdown hung flush under the label's leading edge.
+///
+/// ```text
+/// entry    Stack ↓, keyed by the caller, expanded = open
+/// ├ trigger  the label, spacing-03 inline, 22 tall, Role::Button, Toggle
+/// └ menu     (open only) xs rows, Sibling "trigger", Bottom, Start,
+///            fitted to its rows between 192 and 360
+/// ```
+///
+/// The trigger has no fill at rest (the strip's own), `chrome.hover` under
+/// the pointer and `chrome.selected` while open; the label goes from
+/// `text.muted` to `text.primary` with either. Open is never shown by fill
+/// alone: the dropdown is on screen and [`Semantics::expanded`] says so.
+///
+/// The application owns `open`, as it owns every menu's: a press toggles,
+/// a pointer moving onto another entry while one is open switches to it,
+/// Escape closes. `items` are menu rows ([`super::menu_item_with`],
+/// [`super::menu_item_divider`]); the menu re-pins them to xs.
+///
+/// `reachable` says whether the label is a keyboard stop now. A desktop
+/// menubar's labels are not Tab stops (`tabindex="-1"`): the bar is reached
+/// by its own key (F10), and only then, or while a menu is open, do its
+/// labels take focus. A bar whose labels were always stops would be the
+/// first focusable of the window and take focus at start-up, and Tab would
+/// walk seven labels before the document. The application owns it, with
+/// `open`.
+#[must_use]
+pub fn menubar_menu(
+    key: impl Into<Key>,
+    label: impl Into<String>,
+    open: bool,
+    reachable: bool,
+    items: Vec<ViewNode>,
+) -> ViewNode {
+    let label = label.into();
+    let mut children = vec![menubar_trigger(&label, open, reachable)];
+    if open {
+        let mut menu = menu_at("menu", label, items, ListBoxSize::Xs);
+        menu.props.fit = Some(Fit::Content);
+        menu.constraints.horizontal = AxisConstraint {
+            min: Some(MIN_INLINE_ICONS),
+            max: Some(MENUBAR_MENU_MAX_INLINE),
+            priority: 0,
+        };
+        children.push(menu);
+    }
+    let mut node = stack(key, Axis::Vertical, None, children);
+    node.semantics.expanded = Some(open);
+    node
+}
+
+/// The trigger a [`menubar_menu`] wears: its label, nothing else.
+fn menubar_trigger(label: &str, open: bool, reachable: bool) -> ViewNode {
+    let mut caption = text("label", label.to_owned());
+    caption.props.style = Some(t(TYPOGRAPHY_BODY_COMPACT));
+    caption.props.wrap = Some(TextWrap::Clip);
+    let ink = if open { TEXT_PRIMARY } else { TEXT_MUTED };
+    caption.props.tokens.insert("foreground".into(), t(ink));
+    caption
+        .props
+        .tokens
+        .insert("foreground@hover".into(), t(TEXT_PRIMARY));
+    caption
+        .props
+        .tokens
+        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    let mut node = stack("trigger", Axis::Horizontal, None, vec![caption]);
+    node.props.align = Some(CrossAlign::Center);
+    node.props.padding = Some(InsetRefs {
+        left: Some(t(SPACING_03)),
+        right: Some(t(SPACING_03)),
+        ..InsetRefs::default()
+    });
+    let rest = if open { CHROME_SELECTED } else { CHROME_SIDE };
+    node.props.tokens.insert("background".into(), t(rest));
+    node.props.tokens.insert(
+        "background@hover".into(),
+        t(if open { CHROME_SELECTED } else { CHROME_HOVER }),
+    );
+    let mut node = node
+        .with_constraints(Constraints {
+            vertical: AxisConstraint {
+                min: Some(MENUBAR_TRIGGER_HEIGHT),
+                max: Some(MENUBAR_TRIGGER_HEIGHT),
+                priority: 0,
+            },
+            ..Constraints::default()
+        })
+        .interactive(
+            Role::Button,
+            label.to_owned(),
+            if reachable {
+                &[Interaction::Focus, Interaction::Click, Interaction::Hover]
+            } else {
+                &[Interaction::Click, Interaction::Hover]
+            },
+        )
+        .with_behaviour(Behaviour {
+            intent: Intent::Toggle,
+            phase: Phase::OnRelease,
+        })
+        .owning_its_text()
+        .with_focus_figure(FocusFigure::BarInside)
+        .with_focus_quiet_on_press();
+    node.semantics.expanded = Some(open);
+    node
+}
+
+/// A menubar trigger's height: the reference editors' 22-unit label box,
+/// centred in the 30-unit strip.
+const MENUBAR_TRIGGER_HEIGHT: f32 = 22.0;
+
 #[cfg(test)]
 mod tests {
     use super::super::list_box::menu_item;
     use super::{menubar, menubar_top};
     use crate::component::tokens::SURFACE_RAISED;
     use crate::tree::{
-        Align, Anchor, ClampRule, Edge, Fit, InputPolicy, Layer, NodeKind, Role, Tip, ViewNode,
+        Align, Anchor, ClampRule, Edge, Fit, InputPolicy, Interaction, Layer, NodeKind, Role, Tip,
+        ViewNode,
     };
 
     fn items() -> Vec<ViewNode> {
@@ -225,6 +396,72 @@ mod tests {
             child(content, "view").semantics.label.as_deref(),
             Some("View")
         );
+    }
+
+    #[test]
+    fn a_strip_is_an_in_flow_row_thirty_tall_with_a_hairline_under_it() {
+        let node = super::menubar_strip("bar", "Application menu", items());
+        assert_eq!(
+            node.kind,
+            NodeKind::Stack,
+            "a row of the window, not a popup"
+        );
+        assert_eq!(node.props.layer, None);
+        assert_eq!(node.props.anchor, None);
+        assert_eq!(
+            node.constraints.vertical.min,
+            Some(super::MENUBAR_STRIP_HEIGHT)
+        );
+        assert_eq!(
+            node.constraints.vertical.max,
+            Some(super::MENUBAR_STRIP_HEIGHT)
+        );
+        assert!(node.props.tokens.contains_key("border-bottom"));
+        assert_eq!(node.semantics.label.as_deref(), Some("Application menu"));
+        assert_eq!(node.children.len(), 3);
+    }
+
+    #[test]
+    fn a_menu_entry_mounts_its_dropdown_only_while_open() {
+        let shut = super::menubar_menu("file", "File", false, false, items());
+        assert_eq!(shut.semantics.expanded, Some(false));
+        assert_eq!(shut.children.len(), 1, "the trigger alone");
+        let trigger = child(&shut, "trigger");
+        assert_eq!(trigger.semantics.role, Some(Role::Button));
+        assert_eq!(trigger.semantics.expanded, Some(false));
+        assert!(
+            !trigger.interactions.contains(&Interaction::Focus),
+            "an idle bar's label is no Tab stop"
+        );
+        let reached = super::menubar_menu("file", "File", false, true, items());
+        assert!(
+            child(&reached, "trigger")
+                .interactions
+                .contains(&Interaction::Focus),
+            "a reached bar's label takes focus"
+        );
+
+        let open = super::menubar_menu("file", "File", true, true, items());
+        assert_eq!(open.semantics.expanded, Some(true));
+        assert_eq!(child(&open, "trigger").semantics.expanded, Some(true));
+        let menu = child(&open, "menu");
+        assert_eq!(menu.kind, NodeKind::Surface);
+        assert_eq!(menu.semantics.role, Some(Role::Overlay));
+        assert_eq!(menu.props.fit, Some(Fit::Content), "fitted to its rows");
+        assert_eq!(
+            menu.constraints.horizontal.max,
+            Some(super::MENUBAR_MENU_MAX_INLINE)
+        );
+        match &menu.props.anchor {
+            Some(Anchor::Sibling {
+                key, edge, align, ..
+            }) => {
+                assert_eq!(key.as_str(), "trigger");
+                assert_eq!(*edge, Edge::Bottom);
+                assert_eq!(*align, Align::Start);
+            }
+            other => panic!("hangs under the trigger: {other:?}"),
+        }
     }
 
     #[test]

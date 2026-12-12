@@ -705,7 +705,9 @@ pub enum FocusFigure {
     /// focus bar inside a refused field's error box draws two boundaries in
     /// two hues, which reads as neither. A refused field well declares it
     /// for as long as it is refused; the text caret still shows where the
-    /// focus is. Nothing else should.
+    /// focus is. An editing code view (`code_editor::code_view`) declares
+    /// it too: its caret is its focus mark, as in every editor. Nothing
+    /// else should.
     Quiet,
 }
 

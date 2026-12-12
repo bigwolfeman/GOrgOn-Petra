@@ -27,6 +27,10 @@ pub enum KeyAction {
     Copy,
     /// Cut.
     Cut,
+    /// Paste: the clipboard is the host's to read, so the host asks for it
+    /// and answers with a paste of the text (the same paste the platform's
+    /// own shortcut delivers).
+    Paste,
     /// Leave the editor's raw keys (Escape with one caret and no bar open
     /// is still the editor's; the host decides).
     Escape,
@@ -230,6 +234,7 @@ impl Keymap {
         map.bind(KeyCode::Char('h'), CTRL, KeyAction::Replace);
         map.bind(KeyCode::Char('c'), CTRL, KeyAction::Copy);
         map.bind(KeyCode::Char('x'), CTRL, KeyAction::Cut);
+        map.bind(KeyCode::Char('v'), CTRL, KeyAction::Paste);
         map.bind(KeyCode::Escape, NONE, KeyAction::Escape);
         // Multiple cursors (US7).
         map.bind(
@@ -346,7 +351,9 @@ impl Keymap {
 
     /// Every binding, single keys and then two-key chords, as
     /// `(first key, key, modifiers, action)`: for a menu or a palette that
-    /// shows chords.
+    /// shows chords, and for a host that keeps its own rebindable chord
+    /// table and seeds it from here, so this table stays the one source of
+    /// the defaults.
     pub fn bindings(
         &self,
     ) -> impl Iterator<Item = (Option<(KeyCode, Modifiers)>, KeyCode, Modifiers, &KeyAction)> {
@@ -383,6 +390,27 @@ mod tests {
     use super::{KeyAction, Keymap};
     use crate::edit::command::{EditCommand, Motion};
     use crate::input::{KeyCode, Modifiers};
+
+    /// Every binding read back through [`Keymap::bindings`] looks up to
+    /// itself: the iterator is the table, not a copy of it.
+    #[test]
+    fn bindings_are_the_table() {
+        let map = Keymap::vs_code();
+        let mut count = 0;
+        for (first, key, modifiers, action) in map.bindings() {
+            let pending = first.map(|(k, m)| match map.resolve(None, k, m) {
+                super::Lookup::Prefix(pending) => pending,
+                other => panic!("{k:?} {m:?} starts no chord: {other:?}"),
+            });
+            assert_eq!(
+                map.resolve(pending, key, modifiers),
+                super::Lookup::Action(action),
+                "{first:?} {key:?} {modifiers:?}"
+            );
+            count += 1;
+        }
+        assert!(count > 40, "the VS Code table has its rows: {count}");
+    }
 
     #[test]
     fn the_vs_code_table_maps_the_spec_chords() {
