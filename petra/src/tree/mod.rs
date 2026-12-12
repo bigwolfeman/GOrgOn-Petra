@@ -10,6 +10,7 @@ pub(crate) mod graft;
 pub mod key;
 pub mod node;
 pub mod props;
+pub mod raster;
 pub mod text_cursor;
 pub mod validate;
 
@@ -40,6 +41,7 @@ pub use props::{
     Props, RunLink, ScrollIndicators, ScrollProps, StackProps, SurfaceProps, TextMark, TextProps,
     TextRun, TextWrap, Tip, TrackSize, resolve_insets, resolve_spacing,
 };
+pub use raster::{MAX_RASTER_PALETTE, MAX_RASTER_SIDE, Raster, RasterError};
 pub use text_cursor::{CursorMotion, TextCursor};
 // `ANCHOR_PROP_KINDS` / `PADDING_PROP_KINDS` / `TOKEN_PROP_KINDS` and their
 // reader `token_prop_refs` are re-exported here because they are read from

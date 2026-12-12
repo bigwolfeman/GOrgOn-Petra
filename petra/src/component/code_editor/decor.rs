@@ -67,6 +67,13 @@ const FIND_CURRENT_BAND: &str = "layer-selected-hover";
 const FRAME_INK: &str = "border-strong";
 /// The word highlight: the softest band.
 const WORD_BAND: &str = "layer-hover";
+
+/// The overview ruler's window: the rows on screen, at rest. It is the
+/// view's scrollbar thumb when a minimap stands beside the rows, so it
+/// paints a tone a reader finds without hunting, as VS Code's resting
+/// scrollbar slider does (about eleven L* over the ground), not the faint
+/// hover step. The ruler's marks paint over it.
+pub const RULER_WINDOW_INK: &str = "layer-selected-hover";
 /// Diagnostic inks.
 const ERROR_INK: &str = "support-error";
 const WARNING_INK: &str = "support-warning";
@@ -702,7 +709,7 @@ pub fn overview_ruler(
         let h = (shown as f32 * per_row)
             .max(4.0)
             .min(height - y.min(height));
-        commands.push(rect(0.0, y, width, h, filled("layer-hover")));
+        commands.push(rect(0.0, y, width, h, filled(RULER_WINDOW_INK)));
     }
     let lane_w = width / 3.0;
     // Bucket: (lane, pixel row) -> the first mark's ink and shape there;
@@ -834,6 +841,31 @@ mod tests {
         d.edited(&s.take_records());
         assert_eq!(d.layer("find").expect("find").ranges()[0].0, 13..16);
         assert_eq!(d.gutter_on(3), vec![GutterMark::Error]);
+    }
+
+    /// The window paints first, under the marks, in the resting ink, at
+    /// the rows on screen: rows 10..50 of 100 on a 200-unit ruler.
+    #[test]
+    fn the_ruler_window_rests_in_its_own_ink_under_the_marks() {
+        let marks = [RulerMark {
+            first: 20,
+            last: 20,
+            lane: Lane::Centre,
+            ink: "text.primary",
+            tick: Tick::Half,
+        }];
+        let list = overview_ruler(&marks, 100, Some((10, 40)), 12.0, 200.0);
+        let Some(crate::draw::Command::Rect { rect, paint, .. }) = list.commands().first() else {
+            panic!("the window first");
+        };
+        assert_eq!(*rect, crate::geom::Rect::new(0.0, 20.0, 12.0, 80.0));
+        assert_eq!(*paint, super::filled(super::RULER_WINDOW_INK));
+        assert_ne!(
+            super::RULER_WINDOW_INK,
+            "layer-hover",
+            "not the faint hover step"
+        );
+        assert!(list.len() > 1, "the mark paints over it");
     }
 
     #[test]
