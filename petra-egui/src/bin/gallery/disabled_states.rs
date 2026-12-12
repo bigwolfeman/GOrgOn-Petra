@@ -17,12 +17,15 @@
 //! 1. **the declaration** — every node under the wrapper says
 //!    `Semantics.disabled` and declares no interaction at all, so no hover,
 //!    press, capture or focus can land on it;
-//! 2. **the ink** — every label resolves `foreground@disabled` to
-//!    `text.muted`, the binding `contracts/disabled.md` records. Delete the
-//!    binding and the label falls back to live `text.primary` (the test
-//!    fails); re-point it at Carbon's `$text-disabled` and the test fails
-//!    too — that token is 1.31:1 and T027 measured it out of the label
-//!    channel for exactly that reason;
+//! 2. **the ink** — every label resolves `foreground@disabled` to the
+//!    register's label ink, the binding `contracts/disabled.md` records:
+//!    `text.faint` on a layer ground, `text.muted` on a `button-disabled`
+//!    fill (where `text.faint` fails the floor). Delete the binding and the
+//!    label falls back to live ink (the test fails); re-point it at
+//!    Carbon's `$text-disabled` and the test fails too — that token is
+//!    1.31:1 and T027 measured it out of the label channel for exactly that
+//!    reason; put the muted ink on a layer, or the faint one on the fill,
+//!    and the test fails;
 //! 3. **the chrome** — every `*@disabled` binding in the subtree is one of
 //!    the four register tokens, each with its resting half (the resting-
 //!    binding invariant, per node).
@@ -51,10 +54,18 @@ use gorgon_petra::tree::{NodeKind, ViewNode};
 
 use crate::catalog::Catalog;
 
+/// The disabled label ink on a layer ground (`contracts/disabled.md`).
+const LABEL_INK: &str = "text.faint";
+/// The disabled label ink on the `button-disabled` fill.
+const LABEL_INK_ON_FILL: &str = "text.muted";
+/// The fill a filled control swaps to when disabled.
+const DISABLED_FILL: &str = "button-disabled";
+
 /// The register's disabled tokens (`contracts/disabled.md` §Binding
-/// register): the three chrome families, plus the label ink.
-const REGISTER: [&str; 4] = [
-    "text.muted",
+/// register): the three chrome families, plus the two label inks.
+const REGISTER: [&str; 5] = [
+    LABEL_INK,
+    LABEL_INK_ON_FILL,
     "icon-disabled",
     "icon-on-color-disabled",
     "button-disabled",
@@ -87,7 +98,7 @@ fn assert_disabled_state(what: &str, root: &ViewNode) {
          is no longer applied to this cell"
     );
     let mut labels = 0usize;
-    assert_treatment(what, root, &mut labels);
+    assert_treatment(what, root, None, &mut labels);
     assert!(
         labels > 0,
         "{what}: the cell draws no label, so the label-ink assertions \
@@ -112,7 +123,7 @@ fn assert_disabled_state_within(what: &str, root: &ViewNode) {
         disabled_roots.len()
     );
     let mut labels = 0usize;
-    assert_treatment(what, disabled_roots[0], &mut labels);
+    assert_treatment(what, disabled_roots[0], None, &mut labels);
     assert!(labels > 0, "{what}: the disabled subtree draws no label");
     assert_live_outside(what, root);
 }
@@ -146,8 +157,9 @@ fn assert_live_outside(what: &str, node: &ViewNode) {
     }
 }
 
-/// The declaration channel plus the token channels, one node.
-fn assert_treatment(what: &str, node: &ViewNode, labels: &mut usize) {
+/// The declaration channel plus the token channels, one node. `ground` is
+/// the disabled background the nearest ancestor paints, if any.
+fn assert_treatment(what: &str, node: &ViewNode, ground: Option<&str>, labels: &mut usize) {
     assert!(
         node.semantics.disabled,
         "{what}: `{}` is under the disabled wrapper but does not declare it — \
@@ -170,28 +182,25 @@ fn assert_treatment(what: &str, node: &ViewNode, labels: &mut usize) {
     assert_no_half_bindings(what, node);
 
     let slots = slot_map(&node.props.tokens);
+    let ground = resolve_slot(&slots, "background", state_of(node)).or(ground);
     let ink = resolve_slot(&slots, "foreground", state_of(node));
-    if node.kind == NodeKind::Text {
+    let wanted = if ground == Some(DISABLED_FILL) {
+        LABEL_INK_ON_FILL
+    } else {
+        LABEL_INK
+    };
+    if node.kind == NodeKind::Text || ink.is_some() {
         assert_eq!(
             ink,
-            Some("text.muted"),
-            "{what}: `{}` draws text with disabled ink {ink:?}, not the \
-             register's `text.muted` (T024, T027)",
-            node.key.as_str()
-        );
-        *labels += 1;
-    } else if let Some(token) = ink {
-        assert_eq!(
-            token,
-            "text.muted",
-            "{what}: `{}` resolves disabled ink `{token}`, not the register's \
-             `text.muted` (T024, T027)",
+            Some(wanted),
+            "{what}: `{}` draws disabled ink {ink:?} on {ground:?}, not the \
+             register's `{wanted}` (T024, T027)",
             node.key.as_str()
         );
         *labels += 1;
     }
     for child in &node.children {
-        assert_treatment(what, child, labels);
+        assert_treatment(what, child, ground, labels);
     }
 }
 

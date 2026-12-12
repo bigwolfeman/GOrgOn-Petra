@@ -285,7 +285,7 @@ fn input_node(
     };
     props.tokens.insert("foreground".into(), t(TEXT_PRIMARY));
     // The paired value is a label to the reader (spec 008 FR-023): a
-    // disabled slider's value fades to `text.muted` with the caption.
+    // disabled slider's value takes the disabled label ink with the caption.
     super::text::disabled_label_ink(&mut props);
     bind_field_chrome(&mut props);
     let intents: &[Interaction] = if read_only {

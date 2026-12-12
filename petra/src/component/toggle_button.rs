@@ -191,10 +191,7 @@ fn built(
     // and `icon-disabled` (text primary at 25 %) measures 1.31:1 on a light
     // page — the faded label the SC-014 fix exists to stop. Marks on this
     // button keep their own `icon-*@disabled` partners.
-    caption
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    super::text::disabled_label_ink(&mut caption.props);
     parts.push(caption);
 
     let spacing = if parts.len() > 1 {

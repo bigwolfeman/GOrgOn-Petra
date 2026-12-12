@@ -1365,6 +1365,7 @@ pub fn data_table_batch_action(key: impl Into<Key>, label: impl Into<String>) ->
         .props
         .tokens
         .insert("foreground".into(), t(TEXT_ON_ACCENT));
+    super::text::disabled_label_ink_on_fill(&mut caption.props);
     let mut node = stack(key, Axis::Horizontal, None, vec![caption]);
     node.props.align = Some(Align::Center);
     // The filled-button family's disabled pair (Carbon's batch actions are

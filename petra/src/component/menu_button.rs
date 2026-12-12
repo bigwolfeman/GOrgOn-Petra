@@ -62,8 +62,8 @@ use super::swatch;
 use super::text::text;
 use super::tokens::{
     ACCENT_PRIMARY, BORDER_STRONG, BUTTON_DISABLED, LAYER_ACTIVE, LAYER_HOVER, LINK_PRIMARY,
-    SIZE_MD, SURFACE_BASE, SURFACE_RAISED, TEXT_MUTED, TEXT_ON_ACCENT, TEXT_PRIMARY,
-    TYPOGRAPHY_BODY_COMPACT, t,
+    SIZE_MD, SURFACE_BASE, SURFACE_RAISED, TEXT_ON_ACCENT, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT,
+    t,
 };
 use crate::geom::{Align as CrossAlign, Axis};
 use crate::tree::{
@@ -309,16 +309,13 @@ fn ink_caption(label: &str, ink: &str) -> ViewNode {
     caption.props.style = Some(t(TYPOGRAPHY_BODY_COMPACT));
     caption.props.wrap = Some(TextWrap::Clip);
     caption.props.tokens.insert("foreground".into(), t(ink));
-    caption
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    super::text::disabled_label_ink(&mut caption.props);
     caption
 }
 
 /// The on-accent caption a filled half shows: `typography.body-compact`
 /// in [`TEXT_ON_ACCENT`], and [`TEXT_MUTED`] under `@disabled` — the label
-/// rule's `text.muted` (SC-014), not Carbon's `$text-disabled`, whose 25 %
+/// rule's on-fill ink (`text.muted`, SC-014), not Carbon's `$text-disabled`, whose 25 %
 /// fade on a live accent fill measured 2.00:1 on light (a label nobody can
 /// read). The chevron keeps `icon_on-color-disabled`, which is the mark
 /// family's fade, not a label's.
@@ -330,10 +327,7 @@ fn on_accent_caption(label: &str) -> ViewNode {
         .props
         .tokens
         .insert("foreground".into(), t(TEXT_ON_ACCENT));
-    caption
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    super::text::disabled_label_ink_on_fill(&mut caption.props);
     caption
 }
 

@@ -697,17 +697,20 @@ fn labelled(
     // caller from having to reach into a button's label child to express
     // "unavailable" (`contracts/interaction-state.md` §6).
     //
-    // `text.muted`, not Carbon's `$text-disabled`: `$text-disabled` is
-    // `$text-primary` at 25% alpha and measures 1.31:1 on a light layer,
+    // The register's ink, not Carbon's `$text-disabled`: `$text-disabled`
+    // is `$text-primary` at 25% alpha and measures 1.31:1 on a light layer,
     // under the 4.5:1 a label owes. Spec 008 FR-023 fixes the treatment,
-    // not the threshold — `component::text`'s `disabled_label_ink` carries
-    // the measurement, and the same value is bound here because this label
-    // rebinds `foreground` for its resting tone and must say what the swap
-    // back is.
-    inner
-        .props
-        .tokens
-        .insert("foreground@disabled".into(), t(TEXT_MUTED));
+    // not the threshold. `component::text`'s `DISABLED_TEXT` and
+    // `DISABLED_TEXT_ON_FILL` carry the measurement, and the binding is
+    // repeated here because this label rebinds `foreground` for its resting
+    // tone and must say what the swap back is.
+    // A filled variant swaps its ground to `button-disabled`, where the
+    // faint label ink fails the floor; it keeps the muted one.
+    if chrome.disabled_background.is_some() {
+        super::text::disabled_label_ink_on_fill(&mut inner.props);
+    } else {
+        super::text::disabled_label_ink(&mut inner.props);
+    }
 
     // The two *unfilled* danger variants lead with Carbon's
     // `WarningFilled`. The filled one does not: see the module doc for the

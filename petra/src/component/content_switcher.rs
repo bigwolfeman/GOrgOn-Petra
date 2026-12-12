@@ -539,6 +539,12 @@ fn label_node(label: String, selected: bool, ink: &str) -> ViewNode {
         TYPOGRAPHY_BODY
     }));
     node.props.tokens.insert("foreground".into(), t(ink));
+    // The selected segment's ground swaps to `button-disabled` when
+    // disabled, where the faint disabled ink fails the floor: that label
+    // takes the on-fill ink (`contracts/disabled.md`, row 122).
+    if selected {
+        super::text::disabled_label_ink_on_fill(&mut node.props);
+    }
     node
 }
 
