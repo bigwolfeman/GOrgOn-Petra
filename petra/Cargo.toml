@@ -14,6 +14,8 @@ blake3.workspace = true
 # hundred bytes) on every measurement. Randomly seeded, so a crafted key
 # set cannot be precomputed against it.
 foldhash.workspace = true
+# Find by regular expression in the editor (`edit::find`).
+regex.workspace = true
 serde.workspace = true
 # The component registry turns a wire parameter table into a `ViewNode`, and
 # the wire is JSON. Was a dev-dependency; promoted for

@@ -523,12 +523,15 @@ pub fn code_view(
     let mut page = Vec::with_capacity(2);
     page.extend(ruler);
     page.push(collection);
+    // An editing view also takes the secondary press: an editor opens its
+    // context menu there.
     let interactions: &[Interaction] = if raw_claim {
         &[
             Interaction::Scroll,
             Interaction::Focus,
             Interaction::Key,
             Interaction::TextEdit,
+            Interaction::SecondaryClick,
         ]
     } else {
         &[Interaction::Scroll, Interaction::Focus, Interaction::Key]

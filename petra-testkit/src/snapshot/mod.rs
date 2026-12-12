@@ -657,17 +657,21 @@ mod tests {
         sized_to(input, WINDOW)
     }
 
-    fn sized_to(mut input: RawInput, size: Size) -> RawInput {
+    fn sized_to(mut input: RawInput, window: Size) -> RawInput {
         input.screen_rect = Some(egui::Rect::from_min_size(
             Pos2::ZERO,
-            egui::vec2(size.w, size.h),
+            egui::vec2(window.w, window.h),
         ));
         input
     }
 
     fn headless() -> Context {
+        headless_at(WINDOW)
+    }
+
+    fn headless_at(window: Size) -> Context {
         let ctx = Context::default();
-        ctx.run_ui(sized(RawInput::default()), |_| {})
+        ctx.run_ui(sized_to(RawInput::default(), window), |_| {})
             .drop_without_applying_deltas();
         ctx
     }
@@ -694,12 +698,11 @@ mod tests {
     }
 
     fn one_pass<A: App>(ctx: &Context, host: &mut Host<A>) -> Pass {
-        one_pass_in(ctx, host, WINDOW)
+        one_pass_at(ctx, host, WINDOW)
     }
 
-    /// [`one_pass`] in a window of `size`.
-    fn one_pass_in<A: App>(ctx: &Context, host: &mut Host<A>, size: Size) -> Pass {
-        let output = ctx.run_ui(sized_to(RawInput::default(), size), |_| host.pass(ctx));
+    fn one_pass_at<A: App>(ctx: &Context, host: &mut Host<A>, window: Size) -> Pass {
+        let output = ctx.run_ui(sized_to(RawInput::default(), window), |_| host.pass(ctx));
         let frame = host.frame().expect("a pass leaves a frame").clone();
         Pass { output, frame }
     }
@@ -1180,7 +1183,7 @@ mod tests {
     /// The marks [`Sheet`] lays out: the version-control glyphs and the
     /// marks they sit beside in a row, then the file-tree marks, so a reader
     /// compares them at 1x.
-    const SHEET_MARKS: [gorgon_petra::component::IconMark; 62] = {
+    const SHEET_MARKS: [gorgon_petra::component::IconMark; 63] = {
         use gorgon_petra::component::IconMark as M;
         [
             M::Circle,
@@ -1243,6 +1246,7 @@ mod tests {
             M::ReplaceAll,
             M::Stop,
             M::View,
+            M::Selection,
             M::Edit,
             M::Copy,
         ]
@@ -1318,11 +1322,11 @@ mod tests {
         let dir = std::env::var_os("PETRA_SHOT_DIR").map(std::path::PathBuf::from);
         let background = token_rgb(dark, "surface.base");
         for scale in [1.0_f32, 4.0] {
-            let ctx = headless();
+            let ctx = headless_at(SHEET_WINDOW);
             ctx.set_pixels_per_point(scale);
             let mut host = Host::new(&ctx, Sheet, Presenter::new(dark()));
-            drop(one_pass_in(&ctx, &mut host, SHEET_WINDOW));
-            let pass = one_pass_in(&ctx, &mut host, SHEET_WINDOW);
+            drop(one_pass_at(&ctx, &mut host, SHEET_WINDOW));
+            let pass = one_pass_at(&ctx, &mut host, SHEET_WINDOW);
             let mut snapshotter = shared();
             let shot = shoot(&mut snapshotter, &ctx, &pass.output, &pass.frame, None);
             drop(snapshotter);

@@ -43,9 +43,19 @@ impl std::error::Error for ReservedChordsError {}
 /// empty `Vec`. A raw claim outranks the binding table (FR-020), but nothing
 /// outranks this set — [`crate::input::route_with_reserved`] checks it first,
 /// ahead of the raw-claim check itself.
+///
+/// A reserved chord is one of two kinds. An **escape** leaves the raw claim:
+/// it never reaches the claimant and the host hands focus back to the shell
+/// (US-6). A **passing** chord ([`Self::passing`]) also never reaches the
+/// claimant, but focus stays where it is, so the shell command it runs sees
+/// the focus the operator pressed it in. Every chord [`Self::new`] and
+/// [`Self::default`] take is an escape; a shell that reserves its own command
+/// chords (so a raw field cannot swallow them) adds them as passing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReservedChords {
     chords: Vec<Chord>,
+    /// The subset of `chords` that hand focus back to the shell.
+    escapes: Vec<Chord>,
 }
 
 impl ReservedChords {
@@ -58,13 +68,36 @@ impl ReservedChords {
         if chords.is_empty() {
             return Err(ReservedChordsError::Empty);
         }
-        Ok(Self { chords })
+        Ok(Self {
+            escapes: chords.clone(),
+            chords,
+        })
+    }
+
+    /// The same set with `chords` reserved as well, as passing chords: a raw
+    /// claim cannot receive them, and pressing one leaves focus in the
+    /// claim. A chord that is already an escape stays one.
+    #[must_use]
+    pub fn passing(mut self, chords: impl IntoIterator<Item = Chord>) -> Self {
+        for chord in chords {
+            if !self.chords.contains(&chord) {
+                self.chords.push(chord);
+            }
+        }
+        self
     }
 
     /// Whether `chord` is in this set.
     #[must_use]
     pub fn contains(&self, chord: Chord) -> bool {
         self.chords.contains(&chord)
+    }
+
+    /// Whether `chord` is an escape: in this set and not merely passing, so
+    /// pressing it inside a raw claim hands focus back to the shell.
+    #[must_use]
+    pub fn is_escape(&self, chord: Chord) -> bool {
+        self.escapes.contains(&chord)
     }
 }
 
@@ -74,6 +107,7 @@ impl Default for ReservedChords {
     fn default() -> Self {
         Self {
             chords: vec![Chord::reserved_escape()],
+            escapes: vec![Chord::reserved_escape()],
         }
     }
 }
@@ -104,6 +138,32 @@ mod tests {
         let reserved = ReservedChords::new(vec![ctrl_q]).unwrap();
         assert!(reserved.contains(ctrl_q));
         assert!(!reserved.contains(Chord::reserved_escape()));
+    }
+
+    #[test]
+    fn a_passing_chord_is_reserved_but_is_no_escape() {
+        let ctrl_j = Chord {
+            key: KeyCode::Char('j'),
+            modifiers: crate::input::Modifiers {
+                ctrl: true,
+                ..crate::input::Modifiers::NONE
+            },
+        };
+        let reserved = ReservedChords::default().passing([ctrl_j, Chord::reserved_escape()]);
+        assert!(reserved.contains(ctrl_j));
+        assert!(
+            !reserved.is_escape(ctrl_j),
+            "a passing chord leaves focus put"
+        );
+        assert!(
+            reserved.is_escape(Chord::reserved_escape()),
+            "an escape listed again as passing stays an escape"
+        );
+        let built = ReservedChords::new(vec![ctrl_j]).unwrap();
+        assert!(
+            built.is_escape(ctrl_j),
+            "every chord `new` takes is an escape"
+        );
     }
 
     #[test]
