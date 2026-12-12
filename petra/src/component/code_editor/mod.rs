@@ -415,13 +415,27 @@ pub fn code_view(
 /// [`FRAME_KEY`]. The scroll keeps its key, one level down.
 #[must_use]
 pub fn code_view_with_overview(view: ViewNode, overview: Arc<DrawList>) -> ViewNode {
-    code_view_with_lanes(view, None, None, overview)
+    code_view_with_lanes(view, None, MinimapLane::Off, overview)
+}
+
+/// The minimap lane of [`code_view_with_lanes`]: left out, or there with
+/// its picture. A lane that is on stands at its full width from the first
+/// frame, before a picture exists (the view's height is not known yet, or
+/// it holds no row): the code beside it never jumps narrower a frame after
+/// it first paints.
+#[derive(Clone, Debug, Default)]
+pub enum MinimapLane {
+    /// No lane.
+    #[default]
+    Off,
+    /// The lane, with the picture from [`minimap::raster`] when there is one.
+    On(Option<Arc<crate::tree::Raster>>),
 }
 
 /// `view` with the sticky strip over its top (`sticky`, from
-/// [`sticky_strip`]), the minimap (`minimap`, from [`minimap::raster`]) and
-/// the overview ruler at its right edge, in that order, as VS Code stands
-/// them. `None` leaves a part out. The minimap's picture is drawn at one
+/// [`sticky_strip`]), the minimap lane ([`MinimapLane`]) and the overview
+/// ruler at its right edge, in that order, as VS Code stands them. `None`
+/// or [`MinimapLane::Off`] leaves a part out. The minimap's picture is drawn at one
 /// cell per logical pixel from the lane's top, so the cells stay square.
 ///
 /// With a minimap the scroll draws no thumb along its axis
@@ -438,16 +452,16 @@ pub fn code_view_with_overview(view: ViewNode, overview: Arc<DrawList>) -> ViewN
 pub fn code_view_with_lanes(
     mut view: ViewNode,
     sticky: Option<ViewNode>,
-    minimap: Option<Arc<crate::tree::Raster>>,
+    minimap: MinimapLane,
     overview: Arc<DrawList>,
 ) -> ViewNode {
     let mut ruler = lane(OVERVIEW_KEY, overview, OVERVIEW_WIDTH);
     ruler.props.tokens.insert("background".into(), t(GROUND));
-    if minimap.is_some() && view.kind == NodeKind::Scroll {
+    if matches!(minimap, MinimapLane::On(_)) && view.kind == NodeKind::Scroll {
         view.props.indicators = Some(crate::tree::ScrollIndicators::CrossOnly);
     }
     let mut children = vec![view_host(view, sticky)];
-    if let Some(raster) = minimap {
+    if let MinimapLane::On(raster) = minimap {
         children.push(minimap_lane(raster));
     }
     children.push(ruler);
@@ -546,24 +560,31 @@ fn frame_of(view: &str) -> Option<&str> {
 }
 
 /// The minimap lane: a column [`minimap::MINIMAP_WIDTH`] wide holding the
-/// picture at its own size, top-aligned.
-fn minimap_lane(raster: Arc<crate::tree::Raster>) -> ViewNode {
-    let (w, h) = (raster.width() as f32, raster.height() as f32);
+/// picture at its own size, top-aligned, or empty before there is one.
+fn minimap_lane(raster: Option<Arc<crate::tree::Raster>>) -> ViewNode {
     let fixed = |v: f32| AxisConstraint {
         min: Some(v),
         max: Some(v),
         priority: 0,
     };
-    let picture = ViewNode::new(NodeKind::Canvas, "picture")
-        .with_props(Props {
-            raster: Some(raster),
-            ..Props::default()
-        })
-        .with_constraints(Constraints {
-            horizontal: fixed(w),
-            vertical: fixed(h),
-        });
-    let mut column = stack(MINIMAP_KEY, Axis::Vertical, None, vec![picture]);
+    let picture = raster.map(|raster| {
+        let (w, h) = (raster.width() as f32, raster.height() as f32);
+        ViewNode::new(NodeKind::Canvas, "picture")
+            .with_props(Props {
+                raster: Some(raster),
+                ..Props::default()
+            })
+            .with_constraints(Constraints {
+                horizontal: fixed(w),
+                vertical: fixed(h),
+            })
+    });
+    let mut column = stack(
+        MINIMAP_KEY,
+        Axis::Vertical,
+        None,
+        picture.into_iter().collect(),
+    );
     column.props.align = Some(Align::Start);
     column.props.tokens.insert("background".into(), t(GROUND));
     column.with_constraints(Constraints {
