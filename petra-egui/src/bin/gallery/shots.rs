@@ -1452,14 +1452,22 @@ mod tests {
             start + 160.0,
             rail.x + rail.w - handle.w / 2.0
         );
-        // A key first: before the operator's first input no figure shows,
-        // so a first press would seat the figure where it lands, not hop.
+        // A key first: before the operator's first input no figure shows.
         cam.key(KeyCode::Function(20));
         cam.press("vol/row/rail/handle");
+        // A press lands the caret on the handle; only a key flies it
+        // (`.agents/notes/implemented/bug-fix/2026-12-11-a-press-lands-the-focus-caret.md`).
+        // So the hop this test needs comes from a key under the held press:
+        // Tab moves focus off the handle while the capture keeps the drag.
+        assert!(
+            !cam.host_caret_is_moving(),
+            "a press must land the caret, not fly it"
+        );
+        cam.key(KeyCode::Tab);
         assert!(
             cam.host_caret_is_moving(),
-            "the press must seat focus on the handle and start the caret hop, \
-             or this test is not exercising the frame-reuse path at all"
+            "Tab under the held press must start the caret hop, or this test \
+             is not exercising the frame-reuse path at all"
         );
 
         // Four units per frame for forty frames: a slow, ordinary drag, and

@@ -651,7 +651,7 @@ mod tests {
     }
 
     /// Logical window size every test runs at.
-    const WINDOW: Size = Size::new(200.0, 120.0);
+    const WINDOW: Size = Size::new(200.0, 140.0);
 
     fn sized(input: RawInput) -> RawInput {
         sized_to(input, WINDOW)
@@ -1183,7 +1183,7 @@ mod tests {
     /// The marks [`Sheet`] lays out: the version-control glyphs and the
     /// marks they sit beside in a row, then the file-tree marks, so a reader
     /// compares them at 1x.
-    const SHEET_MARKS: [gorgon_petra::component::IconMark; 61] = {
+    const SHEET_MARKS: [gorgon_petra::component::IconMark; 62] = {
         use gorgon_petra::component::IconMark as M;
         [
             M::Circle,
@@ -1247,11 +1247,12 @@ mod tests {
             M::Selection,
             M::Edit,
             M::Copy,
+            M::Pin,
         ]
     };
 
     /// Marks to a row on the sheet: ten 16-unit marks and their gaps fill the
-    /// 200-unit test window, and six rows fill its 120.
+    /// 200-unit test window, and seven rows fill its 140.
     const SHEET_PER_ROW: usize = 10;
 
     /// The sheet's window: tall enough for every row of [`SHEET_MARKS`] at

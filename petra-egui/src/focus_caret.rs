@@ -53,7 +53,11 @@
 //! geometry, so nothing moves on that frame.
 //!
 //! Reduced motion snaps. First focus spawns on the target so the bands do not
-//! streak from the origin. The hop is a 160 ms spring at every distance.
+//! streak from the origin. A pointer press lands the caret too
+//! ([`CaretDest::fly`]): the flight shows the eye where a *key* sent focus,
+//! and after a press the eye is already on the pointer. Flying from the last
+//! stop drew a streak of bands across whatever lay between the two, far from
+//! the pointer and on content that has nothing to do with either node. The hop is a 160 ms spring at every distance.
 //! Skipping came from a fat `dt` after idle (SC-002 paints nothing, so the
 //! next Tab can carry seconds). A gap larger than a vsync is one frame of
 //! progress, not a clamp on every tick. Nothing focused hides it. SC-002:
@@ -99,6 +103,11 @@ pub struct CaretDest<'a> {
     pub radius: Option<&'a str>,
     /// The clip the caret may not paint past.
     pub clip: Rect,
+    /// Whether a change of node flies the bands there. `false` lands them
+    /// on the destination in one frame, as a first focus does: the host
+    /// passes `false` when the last choice was a pointer press. The same
+    /// node moved by layout rides with it either way.
+    pub fly: bool,
 }
 
 /// The four bands that fly between focus targets.
@@ -259,7 +268,7 @@ impl FocusCaret {
         self.radius = dest.radius.map(str::to_owned);
         self.mark = dest.mark;
         self.clip = dest.clip;
-        let spawn = !self.visible || self.reduced_motion;
+        let spawn = !self.visible || self.reduced_motion || !dest.fly;
         if spawn {
             self.x = goal;
             self.v = [[0.0; 4]; BANDS];
@@ -355,6 +364,7 @@ mod tests {
             figure,
             radius: None,
             clip: wide_open(),
+            fly: true,
         }
     }
 
@@ -368,6 +378,7 @@ mod tests {
             figure,
             radius: None,
             clip: wide_open(),
+            fly: true,
         }
     }
 
@@ -429,6 +440,27 @@ mod tests {
             mid.width()
         );
         assert_eq!(caret.bands().map(|b| b.len()), Some(1));
+    }
+
+    /// A destination that does not fly lands in one tick, from anywhere: no
+    /// frame has bands between the two nodes. Falsify by dropping `!dest.fly`
+    /// from the spawn test: the second tick is mid-flight.
+    #[test]
+    fn a_destination_that_does_not_fly_lands_at_once() {
+        let mut caret = FocusCaret::new();
+        let far = bar(1300.0, 880.0, 70.0, 3.0);
+        let tab = bar(440.0, 62.0, 50.0, 3.0);
+        caret.tick(Some(under("palette", far)), 0.0);
+        caret.tick(
+            Some(CaretDest {
+                fly: false,
+                ..under("tab", tab)
+            }),
+            FRAME_DT,
+        );
+        assert!(!caret.is_moving(), "a landing is a placement, not a flight");
+        assert_eq!(caret.rect(), Some(tab));
+        assert_eq!(caret.id(), Some("tab"));
     }
 
     /// The focused node moves (a reflow, a scroll) and focus does not: the

@@ -18,36 +18,36 @@ use crate::component::params::{
 };
 use crate::component::registry::IconMarkParam;
 use crate::component::{
-    LeftPanelMode, PaginationNavOverflow, PaginationPicker, SwitcherSize, breadcrumb,
-    breadcrumb_item, breadcrumb_item_current, breadcrumb_item_icon, breadcrumb_overflow,
-    breadcrumb_with_separator, chrome_icon_tab, chrome_icon_tab_bar, combo_button, combo_button_lg,
-    combo_button_sm, contained_tab, contained_tab_bar, contained_tab_lg,
-    contained_tab_with_secondary, contained_tab_xl, content_switcher, content_switcher_icon_only,
-    content_switcher_icon_only_lg, content_switcher_icon_only_sm, content_switcher_item,
-    content_switcher_item_icon, content_switcher_item_icon_popover,
+    DocumentTabState, DropSide, LeftPanelMode, PaginationNavOverflow, PaginationPicker,
+    SwitcherSize, breadcrumb, breadcrumb_item, breadcrumb_item_current, breadcrumb_item_icon,
+    breadcrumb_overflow, breadcrumb_with_separator, chrome_icon_tab, chrome_icon_tab_bar,
+    combo_button, combo_button_lg, combo_button_sm, contained_tab, contained_tab_bar,
+    contained_tab_lg, contained_tab_with_secondary, contained_tab_xl, content_switcher,
+    content_switcher_icon_only, content_switcher_icon_only_lg, content_switcher_icon_only_sm,
+    content_switcher_item, content_switcher_item_icon, content_switcher_item_icon_popover,
     content_switcher_item_icon_popover_with_size, content_switcher_item_icon_with_size,
     content_switcher_item_low_contrast, content_switcher_lg, content_switcher_low_contrast,
     content_switcher_low_contrast_lg, content_switcher_low_contrast_sm, content_switcher_sm,
-    document_tab, document_tab_bar, document_tab_bar_with, document_tab_closable,
-    document_tab_dirty, link, link_inline, link_with_icon, menu, menu_border, menu_button,
-    menu_button_ghost, menu_button_lg, menu_button_sm, menu_button_tertiary, menu_button_xs,
-    menu_flyout, menu_item, menu_item_divider, menu_item_group, menu_item_radio_group,
-    menu_item_selectable, menu_item_with, menu_lg, menu_sm, menu_submenu, menu_with_icons, menu_xs,
-    menubar, menubar_menu, menubar_strip, menubar_top, overflow_menu, overflow_menu_lg,
-    overflow_menu_sm, overflow_menu_xs, pagination, pagination_items, pagination_items_lg,
-    pagination_items_open, pagination_items_sm, pagination_lg, pagination_nav, pagination_nav_lg,
-    pagination_nav_open, pagination_nav_sm, pagination_numbers, pagination_numbers_lg,
-    pagination_numbers_sm, pagination_page_size, pagination_prev_next, pagination_prev_next_lg,
-    pagination_prev_next_sm, pagination_range, pagination_sm, tab, tab_bar, tab_with_icon,
-    ui_shell_header, ui_shell_header_action, ui_shell_header_action_icon,
-    ui_shell_header_menu_trigger, ui_shell_header_nav_item, ui_shell_left_panel,
-    ui_shell_left_panel_divider, ui_shell_left_panel_icon_item,
-    ui_shell_left_panel_icon_item_large, ui_shell_left_panel_icon_subitem,
-    ui_shell_left_panel_icon_subitem_large, ui_shell_left_panel_in, ui_shell_left_panel_item,
-    ui_shell_left_panel_item_large, ui_shell_left_panel_rail, ui_shell_left_panel_subitem,
-    ui_shell_left_panel_subitem_large, ui_shell_left_panel_ux, ui_shell_right_panel,
-    ui_shell_right_panel_divider, ui_shell_switcher, ui_shell_switcher_item, vertical_tab,
-    vertical_tab_bar,
+    document_tab, document_tab_bar, document_tab_bar_target, document_tab_bar_with,
+    document_tab_closable, document_tab_dirty, document_tab_marked, link, link_inline,
+    link_with_icon, menu, menu_border, menu_button, menu_button_ghost, menu_button_lg,
+    menu_button_sm, menu_button_tertiary, menu_button_xs, menu_flyout, menu_item,
+    menu_item_divider, menu_item_group, menu_item_radio_group, menu_item_selectable,
+    menu_item_with, menu_lg, menu_sm, menu_submenu, menu_with_icons, menu_xs, menubar,
+    menubar_menu, menubar_strip, menubar_top, overflow_menu, overflow_menu_lg, overflow_menu_sm,
+    overflow_menu_xs, pagination, pagination_items, pagination_items_lg, pagination_items_open,
+    pagination_items_sm, pagination_lg, pagination_nav, pagination_nav_lg, pagination_nav_open,
+    pagination_nav_sm, pagination_numbers, pagination_numbers_lg, pagination_numbers_sm,
+    pagination_page_size, pagination_prev_next, pagination_prev_next_lg, pagination_prev_next_sm,
+    pagination_range, pagination_sm, tab, tab_bar, tab_with_icon, ui_shell_header,
+    ui_shell_header_action, ui_shell_header_action_icon, ui_shell_header_menu_trigger,
+    ui_shell_header_nav_item, ui_shell_left_panel, ui_shell_left_panel_divider,
+    ui_shell_left_panel_icon_item, ui_shell_left_panel_icon_item_large,
+    ui_shell_left_panel_icon_subitem, ui_shell_left_panel_icon_subitem_large,
+    ui_shell_left_panel_in, ui_shell_left_panel_item, ui_shell_left_panel_item_large,
+    ui_shell_left_panel_rail, ui_shell_left_panel_subitem, ui_shell_left_panel_subitem_large,
+    ui_shell_left_panel_ux, ui_shell_right_panel, ui_shell_right_panel_divider, ui_shell_switcher,
+    ui_shell_switcher_item, vertical_tab, vertical_tab_bar,
 };
 use crate::tree::{Edge, Key, ViewNode};
 
@@ -362,6 +362,32 @@ struct DocumentTabClosableParams {
 impl ParamShape for DocumentTabClosableParams {
     const LUAU: &'static str = "{ key: string, label: string, selected: boolean?, \
          dirty: boolean?, show_close: boolean? }";
+}
+
+/// `document_tab_marked(key, label, state)`. The state flags are flat on the
+/// wire, as `document_tab_closable`'s are.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentTabMarkedParams {
+    key: Key,
+    label: String,
+    #[serde(default)]
+    selected: bool,
+    #[serde(default)]
+    dirty: bool,
+    #[serde(default)]
+    show_close: bool,
+    #[serde(default)]
+    preview: bool,
+    #[serde(default)]
+    pinned: bool,
+    #[serde(default)]
+    drop: Option<DropSide>,
+}
+impl ParamShape for DocumentTabMarkedParams {
+    const LUAU: &'static str = "{ key: string, label: string, selected: boolean?, \
+         dirty: boolean?, show_close: boolean?, preview: boolean?, pinned: boolean?, \
+         drop: (\"before\" | \"after\")? }";
 }
 
 /// `document_tab_bar_with(key, tabs, actions)`. The tabs are `children` on
@@ -894,8 +920,25 @@ pub const ENTRIES: &[Entry] = &[
     row!("document_tab_closable", DocumentTabClosableParams, |p| {
         document_tab_closable(p.key, p.label, p.selected, p.dirty, p.show_close)
     }),
+    row!("document_tab_marked", DocumentTabMarkedParams, |p| {
+        document_tab_marked(
+            p.key,
+            p.label,
+            DocumentTabState {
+                selected: p.selected,
+                dirty: p.dirty,
+                show_close: p.show_close,
+                preview: p.preview,
+                pinned: p.pinned,
+                drop: p.drop,
+            },
+        )
+    }),
     row!("document_tab_bar_with", DocumentTabBarWithParams, |p| {
         document_tab_bar_with(p.key, p.children, p.actions)
+    }),
+    row!("document_tab_bar_target", DocumentTabBarWithParams, |p| {
+        document_tab_bar_target(p.key, p.children, p.actions)
     }),
     row!("chrome_icon_tab", TabWithIconParams, |p| chrome_icon_tab(
         p.key,
@@ -1347,8 +1390,16 @@ mod tests {
                 "key": "k-doc-c", "label": "l-doc-c", "selected": true, "dirty": true,
                 "show_close": true
             }),
+            "document_tab_marked" => json!({
+                "key": "k-doc-m", "label": "l-doc-m", "selected": true, "dirty": true,
+                "show_close": false, "preview": true, "pinned": true, "drop": "before"
+            }),
             "document_tab_bar_with" => json!({
                 "key": "k-doc-bw", "children": [],
+                "actions": [{ "kind": "stack", "key": "a1" }]
+            }),
+            "document_tab_bar_target" => json!({
+                "key": "k-doc-bt", "children": [],
                 "actions": [{ "kind": "stack", "key": "a1" }]
             }),
             "chrome_icon_tab" => json!({

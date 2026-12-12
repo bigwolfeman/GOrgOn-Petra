@@ -275,6 +275,27 @@ pub(super) fn view(s: f32, color: ColorRef) -> Vec<Command> {
     ]
 }
 
+/// `IconMark::Pin`: Carbon `pin`, a push-pin tilted 45 degrees, needle
+/// down-left. Three filled shapes on one diagonal axis: the needle (a band),
+/// the tapered body (one convex quad) and the flat cap (a wide band).
+pub(super) fn pin(s: f32, color: ColorRef) -> Vec<Command> {
+    let paint = Paint::filled(color);
+    vec![
+        band(pt(3.0, 29.0), pt(13.0, 19.0), 2.0, s, paint.clone()),
+        filled_quad(
+            [
+                pt(11.59, 17.59),
+                pt(14.41, 20.41),
+                pt(24.24, 16.24),
+                pt(15.76, 7.76),
+            ],
+            s,
+            paint.clone(),
+        ),
+        band(pt(20.0, 12.0), pt(24.5, 7.5), 14.0, s, paint),
+    ]
+}
+
 /// `IconMark::FolderDashed`: Petra's `Folder` outline cut into dashes.
 pub(super) fn folder_dashed(s: f32, color: ColorRef) -> Vec<Command> {
     let paint = Paint::filled(color);

@@ -525,6 +525,30 @@ pub trait App: RowSource {
     fn focus_request(&mut self) -> Option<gorgon_petra::frame::FocusTarget> {
         None
     }
+
+    /// The focused node `vanished` is not in `frame`, the frame this pass
+    /// placed. Answer where focus goes instead, or `None` to keep the
+    /// vanished-focus rule's pick (`gorgon_petra::focus`).
+    ///
+    /// The rule knows only the order of the frame before. An application
+    /// often knows the node that *replaced* the one that went: an editor
+    /// that swaps its document rebuilds its code view under a new id, and
+    /// the rule's "next focusable that still exists" is then whatever comes
+    /// after the editor, such as a status bar button. The answer lands on
+    /// this pass, after the rule and before focus is published, so the
+    /// rule's pick never reaches [`App::focus_changed`] or the picture. A
+    /// target `frame` does not place, or one outside an open modal, is
+    /// ignored and the rule's pick stands.
+    ///
+    /// The default keeps the rule.
+    fn focus_vanished(
+        &mut self,
+        vanished: &str,
+        frame: &PetrifiedFrame,
+    ) -> Option<gorgon_petra::frame::FocusTarget> {
+        let _ = (vanished, frame);
+        None
+    }
 }
 
 /// What an application wants a system file dialog to ask for.
@@ -2359,7 +2383,7 @@ impl<A: App> Host<A> {
                 .iter()
                 .any(|p| p.semantics.focused && !p.is_visible())
             {
-                self.reconcile_focus(&frame.placements, &scopes);
+                self.reconcile_focus(&frame, &scopes);
                 if self.publish_focus() {
                     frame =
                         self.petrify_frame(tree, viewport, snapshot.as_ref(), reuse, &mut profile);
@@ -2453,7 +2477,7 @@ impl<A: App> Host<A> {
         // rule when it is gone. Doing it here rather than at the top of the
         // next pass is what keeps an event arriving between two frames
         // aimed at a node that still exists.
-        self.reconcile_focus(&frame.placements, &scopes);
+        self.reconcile_focus(&frame, &scopes);
         // A `step_focus` that deferred its move (the target was not visible
         // yet, only scrolled toward) tries again here, now that `order` is
         // built from the frame the scroll actually reached. A target the
@@ -2720,6 +2744,10 @@ impl<A: App> Host<A> {
                         figure: target.figure,
                         radius: target.radius,
                         clip: target.clip,
+                        // Only a key flies the caret. After a press the
+                        // eye is on the pointer, and a flight from the last
+                        // stop streaks across the window to get there.
+                        fly: self.focus_visible,
                     }),
                     now,
                 );
@@ -3837,6 +3865,29 @@ impl<A: App> Host<A> {
         self.pending_focus_passes = 0;
     }
 
+    /// Carry focus onto `frame`: [`gorgon_petra::focus::FocusTree::update`],
+    /// then, when the focused node is gone from `frame`, the application's
+    /// [`App::focus_vanished`] answer in place of the rule's pick. A focused
+    /// node that is still placed is carried forward unchanged. Any move made
+    /// here is one nobody chose by key ([`Self::unchosen_focus_move`]).
+    fn reconcile_focus(&mut self, frame: &PetrifiedFrame, scopes: &BTreeMap<String, InputPolicy>) {
+        let before = self.focus.current().map(str::to_owned);
+        self.focus = self.focus.update(&frame.placements, scopes);
+        if let Some(gone) = before
+            .as_deref()
+            .filter(|id| self.focus.current() != Some(*id) && frame.placement(id).is_none())
+            && let Some(id) = self
+                .app
+                .focus_vanished(gone, frame)
+                .and_then(|target| frame.focus_id(&target))
+        {
+            let _ = self.focus.focus(&id);
+        }
+        if before.is_some() && self.focus.current() != before.as_deref() {
+            self.unchosen_focus_move();
+        }
+    }
+
     /// Land the pending [`App::focus_request`] on the frame on screen.
     fn land_app_focus(&mut self) -> bool {
         let id = match (&self.pending_app_focus, &self.last_frame) {
@@ -3884,21 +3935,6 @@ impl<A: App> Host<A> {
     fn unchosen_focus_move(&mut self) {
         if !self.focus_visible {
             self.keyed = false;
-        }
-    }
-
-    /// [`FocusTree::update`] against `placements`, noting a move the
-    /// vanished-focus rule made ([`Self::unchosen_focus_move`]). A focused
-    /// node that is still placed is carried forward unchanged.
-    fn reconcile_focus(
-        &mut self,
-        placements: &[gorgon_petra::frame::Placement],
-        scopes: &BTreeMap<String, InputPolicy>,
-    ) {
-        let before = self.focus.current().map(str::to_owned);
-        self.focus = self.focus.update(placements, scopes);
-        if before.is_some() && self.focus.current() != before.as_deref() {
-            self.unchosen_focus_move();
         }
     }
 
@@ -6386,6 +6422,13 @@ mod tests {
         /// Answer [`ChangeSet::All`] on every pass, the way an application
         /// that cannot name the nodes it moved does.
         always_all: bool,
+        /// What [`App::focus_vanished`] answers: the node that replaced the
+        /// one that went.
+        successor: Option<String>,
+        /// Every node [`App::focus_vanished`] was told about, in order.
+        vanished: Vec<String>,
+        /// Every focus [`App::focus_changed`] reported, in order.
+        focus_seen: Vec<Option<String>>,
     }
 
     /// A focusable, clickable, hoverable text button — a `Role::Button` node
@@ -6415,6 +6458,21 @@ mod tests {
     impl App for Demo {
         fn tick(&mut self, now: f64) {
             self.now = now;
+        }
+
+        fn focus_vanished(
+            &mut self,
+            vanished: &str,
+            _frame: &PetrifiedFrame,
+        ) -> Option<gorgon_petra::frame::FocusTarget> {
+            self.vanished.push(vanished.to_owned());
+            self.successor
+                .clone()
+                .map(gorgon_petra::frame::FocusTarget::Node)
+        }
+
+        fn focus_changed(&mut self, focused: Option<&str>) {
+            self.focus_seen.push(focused.map(str::to_owned));
         }
 
         fn intent(&mut self, fired: &FiredIntent) {
@@ -7886,6 +7944,49 @@ mod tests {
         );
     }
 
+    /// The application names the node that replaced the vanished one, and
+    /// focus lands there on the same pass. The rule's pick (`/root/filter`)
+    /// never reaches `focus_changed`. Falsify by dropping the
+    /// `focus_vanished` answer from `reconcile_focus`: focus lands on the
+    /// filter.
+    #[test]
+    fn the_app_names_the_successor_of_a_vanished_focus() {
+        let (ctx, mut host) = boot(Demo::default());
+        step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
+        assert_eq!(host.state().focused.as_deref(), Some("/root/run"));
+        let _ = passes_to_settle(&ctx, &mut host);
+
+        // The run button goes and the menu's Open comes in its place, in a
+        // popup that takes no focus of its own.
+        host.app_mut().hide_run = true;
+        host.app_mut().menu = true;
+        host.app_mut().successor = Some("/root/menu/open".to_owned());
+        host.app_mut().focus_seen.clear();
+        step(&ctx, &mut host, RawInput::default());
+
+        assert_eq!(host.app().vanished, ["/root/run"]);
+        assert_eq!(host.state().focused.as_deref(), Some("/root/menu/open"));
+        assert_eq!(
+            host.app().focus_seen,
+            [Some("/root/menu/open".to_owned())],
+            "the vanished-focus rule's pick reached the application"
+        );
+    }
+
+    /// An answer the frame does not place keeps the rule's pick.
+    #[test]
+    fn a_successor_the_frame_does_not_place_keeps_the_rule() {
+        let (ctx, mut host) = boot(Demo::default());
+        step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
+        let _ = passes_to_settle(&ctx, &mut host);
+
+        host.app_mut().hide_run = true;
+        host.app_mut().successor = Some("/root/nowhere".to_owned());
+        step(&ctx, &mut host, RawInput::default());
+
+        assert_eq!(host.state().focused.as_deref(), Some("/root/filter"));
+    }
+
     /// A blocking surface takes focus when it opens, keeps Tab inside itself
     /// while it is open, and gives focus back to the page when it closes.
     /// This is the whole overlay-scope path: `surface_scopes` of the same tree
@@ -8781,8 +8882,8 @@ mod tests {
         assert_eq!(host.pointer().hovered(), Some("/root/run"));
     }
 
-    /// A primary press on a focusable seats keyboard focus so the flying
-    /// caret retargets. Clicking is not a second, silent focus world.
+    /// A primary press on a focusable seats keyboard focus so the caret
+    /// retargets. Clicking is not a second, silent focus world.
     #[test]
     fn a_press_on_a_focusable_moves_the_caret() {
         let (ctx, mut host) = construct(Demo::default());
@@ -8792,6 +8893,35 @@ mod tests {
         step(&ctx, &mut host, press_at(run));
         assert_eq!(host.state().focused.as_deref(), Some("/root/run"));
         assert_eq!(host.caret().id(), Some("/root/run"));
+    }
+
+    /// A press lands the caret on the pressed node on the press's own pass;
+    /// only a key flies it. The shell's tab drag drew a box of accent bands
+    /// in the empty editor, halfway between the status bar, where a key had
+    /// left focus, and the tab under the pointer. Falsify by passing
+    /// `fly: true` from `tick_caret`: the press pass is mid-flight.
+    #[test]
+    fn a_press_lands_the_caret_where_a_key_flies_it() {
+        let (ctx, mut host) = construct(Demo::default());
+        wake(&mut host);
+        settle(&ctx, &mut host, 4);
+        step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
+        assert_eq!(host.state().focused.as_deref(), Some("/root/run"));
+        assert!(host.caret().is_moving(), "a key flies the caret");
+        step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
+        settle(&ctx, &mut host, 32);
+        assert!(!host.caret().is_moving());
+        assert_ne!(host.state().focused.as_deref(), Some("/root/run"));
+
+        let run = centre_of(&host, "/root/run");
+        step(&ctx, &mut host, press_at(run));
+        assert_eq!(host.state().focused.as_deref(), Some("/root/run"));
+        assert!(
+            !host.caret().is_moving(),
+            "a press flew the caret: {:?}",
+            host.caret().bands()
+        );
+        assert_eq!(host.caret().rect(), Some(settled_caret_bar(&host)));
     }
 
     /// Both shapes of "copy this", and nothing else.

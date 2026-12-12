@@ -202,6 +202,8 @@ pub enum IconMarkParam {
     Stop,
     /// `"view"` on the wire, [`IconMark::View`] in the tree.
     View,
+    /// `"pin"` on the wire, [`IconMark::Pin`] in the tree.
+    Pin,
     /// `"selection"` on the wire, [`IconMark::Selection`] in the tree.
     Selection,
 }
@@ -296,6 +298,7 @@ impl From<IconMarkParam> for IconMark {
             IconMarkParam::ReplaceAll => IconMark::ReplaceAll,
             IconMarkParam::Stop => IconMark::Stop,
             IconMarkParam::View => IconMark::View,
+            IconMarkParam::Pin => IconMark::Pin,
             IconMarkParam::Selection => IconMark::Selection,
         }
     }
@@ -328,6 +331,6 @@ macro_rules! icon_mark_luau {
          \"octagon-cross\" | \"octagon-bar\" | \"folder-cracked\" | \"folder-person\" | \
          \"cloud\" | \"circle-exclamation\" | \"diamond-filled\" | \"disc-on-bar\" | \
          \"document-add\" | \"folder-add\" | \"folder-move-to\" | \"trash-can\" | \"undo\" | \
-         \"collapse-all\" | \"replace\" | \"replace-all\" | \"stop\" | \"view\" | \"selection\""
+         \"collapse-all\" | \"replace\" | \"replace-all\" | \"stop\" | \"view\" | \"pin\" | \"selection\""
     };
 }

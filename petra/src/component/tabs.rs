@@ -592,6 +592,10 @@ pub fn document_tab(key: impl Into<Key>, label: impl Into<String>, selected: boo
     // The indicator owns the top edge, so focus takes the bottom one, as on
     // a contained tab.
     node.semantics.focus_figure = FocusFigure::BarInside;
+    // A pressed or dragged tab shows only its selection marks; the bar
+    // appears when a key moves focus here. The reference editors draw no
+    // focus mark on a clicked tab (operator decision 2026-12-11).
+    node.semantics.focus_quiet_on_press = true;
     node
 }
 
@@ -642,8 +646,48 @@ pub const DOCUMENT_TAB_SLOT: f32 = 20.0;
 /// node keyed this, under a tab, asks to close that tab.
 pub const DOCUMENT_TAB_CLOSE: &str = "close";
 
+/// The key of a pinned tab's pin control. A press on the node keyed this,
+/// under a tab, asks to unpin that tab.
+pub const DOCUMENT_TAB_UNPIN: &str = "unpin";
+
+/// What a document tab shows besides its label.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DocumentTabState {
+    /// The tab is the current document.
+    pub selected: bool,
+    /// The document has unsaved edits.
+    pub dirty: bool,
+    /// The close control shows (the active tab, or the tab under the pointer).
+    pub show_close: bool,
+    /// The tab is a preview: its label is italic.
+    pub preview: bool,
+    /// The tab is pinned: it shows a pin where the close control sits.
+    pub pinned: bool,
+    /// A tab dragged over the strip lands on this side of this tab: a bar
+    /// in the accent stands at that edge. [`None`] draws no bar.
+    pub drop: Option<DropSide>,
+}
+
+/// The side of a tab a dragged tab lands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DropSide {
+    /// Before the tab: the bar stands at its leading edge.
+    Before,
+    /// After the tab: the bar stands at its trailing edge.
+    After,
+}
+
+/// The width of the bar that marks where a dragged tab lands.
+pub const DOCUMENT_TAB_DROP_BAR: f32 = 2.0;
+
+/// The width of the caps at both ends of the drop bar: an I-beam, so the
+/// mark is a shape and not a coloured line alone.
+pub const DOCUMENT_TAB_DROP_CAP: f32 = 6.0;
+
 /// [`document_tab`] with the reference editors' trailing slot, which the
-/// unsaved mark and the close control share.
+/// unsaved mark and the close control share. It is [`document_tab_marked`]
+/// with no preview and no pin.
 ///
 /// The slot is [`DOCUMENT_TAB_SLOT`] square and always there, so a tab does
 /// not change width when what it holds changes. It holds, first match wins:
@@ -667,29 +711,75 @@ pub fn document_tab_closable(
     dirty: bool,
     show_close: bool,
 ) -> ViewNode {
+    document_tab_marked(
+        key,
+        label,
+        DocumentTabState {
+            selected,
+            dirty,
+            show_close,
+            preview: false,
+            pinned: false,
+            drop: None,
+        },
+    )
+}
+
+/// A pointer-only glyph button in the trailing slot: `glyph` in
+/// `icon-secondary`, `chrome.hover` under the pointer, a press on release.
+fn slot_button(key: &str, mark: IconMark, name: String) -> ViewNode {
+    let glyph = icon_toned("glyph", mark, IconTone::Secondary);
+    let mut button = stack(key, Axis::Horizontal, None, vec![glyph]);
+    button.props.align = Some(Align::Center);
+    button.props.justify = Some(crate::tree::Justify::Center);
+    button
+        .props
+        .tokens
+        .insert("background@hover".into(), t(CHROME_HOVER));
+    button
+        .interactive(
+            Role::Button,
+            name,
+            &[Interaction::Click, Interaction::Hover],
+        )
+        .with_behaviour(Behaviour {
+            intent: Intent::Activate,
+            phase: Phase::OnRelease,
+        })
+}
+
+/// [`document_tab_closable`] with a preview and a pinned state.
+///
+/// The trailing slot holds, first match wins:
+///
+/// 1. pinned, dirty and not `show_close`: the round dot.
+/// 2. pinned: a `Pin` glyph, a pointer-only button keyed
+///    [`DOCUMENT_TAB_UNPIN`] labelled "Unpin {label}". A press on it asks to
+///    unpin.
+/// 3. `show_close`: the close control, keyed [`DOCUMENT_TAB_CLOSE`].
+/// 4. dirty: the round dot.
+/// 5. nothing.
+///
+/// A preview tab's label is one italic run, so the state is a shape, not a
+/// colour. The accessible name takes the suffixes ", pinned", ", preview"
+/// and ", unsaved", in that order, for the states that hold.
+pub fn document_tab_marked(
+    key: impl Into<Key>,
+    label: impl Into<String>,
+    state: DocumentTabState,
+) -> ViewNode {
+    let DocumentTabState {
+        selected,
+        dirty,
+        show_close,
+        preview,
+        pinned,
+        drop,
+    } = state;
     let label = label.into();
     let mut node = document_tab(key, label.clone(), selected);
     let ink = if selected { TEXT_PRIMARY } else { TEXT_FAINT };
-    let held = if show_close {
-        let glyph = icon_toned("glyph", IconMark::Close, IconTone::Secondary);
-        let mut close = stack(DOCUMENT_TAB_CLOSE, Axis::Horizontal, None, vec![glyph]);
-        close.props.align = Some(Align::Center);
-        close.props.justify = Some(crate::tree::Justify::Center);
-        close
-            .props
-            .tokens
-            .insert("background@hover".into(), t(CHROME_HOVER));
-        close
-            .interactive(
-                Role::Button,
-                format!("Close {label}"),
-                &[Interaction::Click, Interaction::Hover],
-            )
-            .with_behaviour(Behaviour {
-                intent: Intent::Activate,
-                phase: Phase::OnRelease,
-            })
-    } else if dirty {
+    let dot = || {
         let dot = super::swatch(
             "dirty",
             DIRTY_MARK,
@@ -705,6 +795,19 @@ pub fn document_tab_closable(
         slot.props.align = Some(Align::Center);
         slot.props.justify = Some(crate::tree::Justify::Center);
         slot
+    };
+    let held = if pinned && dirty && !show_close {
+        dot()
+    } else if pinned {
+        slot_button(DOCUMENT_TAB_UNPIN, IconMark::Pin, format!("Unpin {label}"))
+    } else if show_close {
+        slot_button(
+            DOCUMENT_TAB_CLOSE,
+            IconMark::Close,
+            format!("Close {label}"),
+        )
+    } else if dirty {
+        dot()
     } else {
         stack("slot-empty", Axis::Horizontal, None, vec![])
     };
@@ -734,10 +837,39 @@ pub fn document_tab_closable(
             top: Some(t(SPACING_01)),
             bottom: Some(t(SPACING_01)),
         });
+        if preview
+            && let Some(text) = body
+                .children
+                .iter_mut()
+                .find(|child| child.key.as_str() == "label")
+        {
+            std::sync::Arc::make_mut(text).props.runs = vec![crate::tree::TextRun {
+                len: label.len(),
+                italic: true,
+                ..crate::tree::TextRun::default()
+            }];
+        }
         body.children.push(std::sync::Arc::new(held));
+        if let Some(side) = drop {
+            let bar = std::sync::Arc::new(drop_bar());
+            match side {
+                DropSide::Before => body.children.insert(0, bar),
+                DropSide::After => body.children.push(bar),
+            }
+        }
     }
-    if dirty {
-        node.semantics.label = Some(format!("{label}, unsaved"));
+    let mut name = label;
+    for (on, suffix) in [
+        (pinned, ", pinned"),
+        (preview, ", preview"),
+        (dirty, ", unsaved"),
+    ] {
+        if on {
+            name.push_str(suffix);
+        }
+    }
+    if pinned || preview || dirty {
+        node.semantics.label = Some(name);
     }
     // The tab takes the secondary press too, so an editor can open a tab
     // menu on it, and the hover, so it can show the close control under the
@@ -782,6 +914,70 @@ pub fn document_tab_bar_with(
     grid.children = viewport;
     grid.children.push(std::sync::Arc::new(cluster));
     bar.children = vec![std::sync::Arc::new(grid)];
+    bar
+}
+
+/// [`document_tab_bar_with`] while a dragged tab is over it: the strip takes
+/// a soft fill (`chrome.hover`), as the reference editors light the group a
+/// tab would drop into. The tab it lands beside carries the I-beam bar
+/// ([`DocumentTabState::drop`]), so the target is a fill and a shape, never
+/// a hue alone.
+pub fn document_tab_bar_target(
+    key: impl Into<Key>,
+    tabs: Vec<ViewNode>,
+    actions: Vec<ViewNode>,
+) -> ViewNode {
+    // The tabs at rest take the fill too, so the whole strip reads as the
+    // target; the selected tab keeps its own (`background@selected`).
+    let tabs = tabs
+        .into_iter()
+        .map(|mut tab| {
+            if tab.props.tokens.contains_key("background") {
+                tab.props
+                    .tokens
+                    .insert("background".into(), t(CHROME_HOVER));
+            }
+            tab
+        })
+        .collect();
+    let mut bar = document_tab_bar_with(key, tabs, actions);
+    bar.props
+        .tokens
+        .insert("background".into(), t(CHROME_HOVER));
+    bar
+}
+
+/// The I-beam that marks where a dragged tab lands: a stem
+/// [`DOCUMENT_TAB_DROP_BAR`] wide with a cap [`DOCUMENT_TAB_DROP_CAP`] wide
+/// at each end, all in the accent.
+fn drop_bar() -> ViewNode {
+    let cap = |key: &str| {
+        super::swatch(
+            key,
+            DOCUMENT_TAB_DROP_CAP,
+            DOCUMENT_TAB_DROP_BAR,
+            Some(ACCENT_PRIMARY),
+            None,
+            None,
+        )
+    };
+    let stem = super::swatch(
+        "stem",
+        DOCUMENT_TAB_DROP_BAR,
+        DOCUMENT_TAB_SLOT - 2.0 * DOCUMENT_TAB_DROP_BAR,
+        Some(ACCENT_PRIMARY),
+        None,
+        None,
+    );
+    let mut bar = stack(
+        "drop",
+        Axis::Vertical,
+        None,
+        vec![cap("cap-top"), stem, cap("cap-bottom")],
+    );
+    bar.props.align = Some(Align::Center);
+    bar.constraints.horizontal.min = Some(DOCUMENT_TAB_DROP_CAP);
+    bar.constraints.horizontal.max = Some(DOCUMENT_TAB_DROP_CAP);
     bar
 }
 
@@ -1057,6 +1253,159 @@ mod tests {
         assert_eq!(none.semantics.label.as_deref(), Some("a.rs"));
     }
 
+    fn marked(state: super::DocumentTabState) -> ViewNode {
+        super::document_tab_marked("t", "a.rs", state)
+    }
+
+    /// The trailing slot: first match wins, and it is one square slot always.
+    #[test]
+    fn the_marked_tab_slot_follows_its_precedence() {
+        use super::{DOCUMENT_TAB_CLOSE, DOCUMENT_TAB_SLOT, DOCUMENT_TAB_UNPIN, DocumentTabState};
+        let s = |pinned, dirty, show_close| DocumentTabState {
+            pinned,
+            dirty,
+            show_close,
+            ..DocumentTabState::default()
+        };
+        let cases = [
+            (s(true, true, false), "slot-mark"),
+            (s(true, true, true), DOCUMENT_TAB_UNPIN),
+            (s(true, false, false), DOCUMENT_TAB_UNPIN),
+            (s(true, false, true), DOCUMENT_TAB_UNPIN),
+            (s(false, true, true), DOCUMENT_TAB_CLOSE),
+            (s(false, false, true), DOCUMENT_TAB_CLOSE),
+            (s(false, true, false), "slot-mark"),
+            (s(false, false, false), "slot-empty"),
+        ];
+        for (state, key) in cases {
+            let tab = marked(state);
+            let slot = slot_of(&tab);
+            assert_eq!(slot.key.as_str(), key, "{state:?}");
+            assert_eq!(slot.constraints.horizontal.min, Some(DOCUMENT_TAB_SLOT));
+            assert_eq!(slot.constraints.vertical.max, Some(DOCUMENT_TAB_SLOT));
+        }
+        let tab = marked(s(true, false, false));
+        let pin = slot_of(&tab);
+        assert_eq!(pin.semantics.role, Some(crate::tree::Role::Button));
+        assert_eq!(pin.semantics.label.as_deref(), Some("Unpin a.rs"));
+        assert!(pin.interactions.contains(&crate::tree::Interaction::Click));
+        assert!(pin.interactions.contains(&crate::tree::Interaction::Hover));
+        assert!(!pin.interactions.contains(&crate::tree::Interaction::Focus));
+        let want = icon_toned("glyph", IconMark::Pin, IconTone::Secondary);
+        assert_eq!(
+            pin.children[0].props.canvas, want.props.canvas,
+            "the pin control wears the Pin glyph"
+        );
+    }
+
+    /// A preview label is one italic run over the whole label.
+    #[test]
+    fn a_preview_tab_sets_its_label_in_one_italic_run() {
+        let label_of = |tab: &ViewNode| {
+            let body = tab.children.iter().find(|c| c.key.as_str() == "body");
+            body.and_then(|b| b.children.iter().find(|c| c.key.as_str() == "label"))
+                .expect("a label")
+                .clone()
+        };
+        let preview = marked(super::DocumentTabState {
+            preview: true,
+            ..Default::default()
+        });
+        let runs = &label_of(&preview).props.runs;
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].len, "a.rs".len());
+        assert!(runs[0].italic);
+        assert!(label_of(&marked(Default::default())).props.runs.is_empty());
+    }
+
+    /// A drop side puts the accent bar at that edge of the body.
+    #[test]
+    fn a_drop_side_puts_the_bar_at_that_edge() {
+        let keys = |drop| {
+            let tab = marked(super::DocumentTabState {
+                drop,
+                ..Default::default()
+            });
+            let body = tab
+                .children
+                .iter()
+                .find(|c| c.key.as_str() == "body")
+                .expect("a body")
+                .clone();
+            body.children
+                .iter()
+                .map(|c| c.key.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let tab = marked(super::DocumentTabState {
+            drop: Some(super::DropSide::After),
+            ..Default::default()
+        });
+        let bar = named(&tab, "drop");
+        let parts: Vec<&str> = bar.children.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(parts, ["cap-top", "stem", "cap-bottom"], "an I-beam");
+        assert_eq!(
+            bar.constraints.horizontal.min,
+            Some(super::DOCUMENT_TAB_DROP_CAP)
+        );
+        let before = keys(Some(super::DropSide::Before));
+        assert_eq!(before.first().map(String::as_str), Some("drop"));
+        let after = keys(Some(super::DropSide::After));
+        assert_eq!(after.last().map(String::as_str), Some("drop"));
+        assert!(!keys(None).iter().any(|k| k == "drop"));
+    }
+
+    /// A target strip and its resting tabs take the soft fill; the selected
+    /// tab keeps its own.
+    #[test]
+    fn a_target_strip_takes_the_soft_fill() {
+        let tabs = || {
+            vec![
+                marked(super::DocumentTabState {
+                    selected: true,
+                    ..Default::default()
+                }),
+                marked(Default::default()),
+            ]
+        };
+        let target = super::document_tab_bar_target("bar", tabs(), vec![]);
+        let plain = super::document_tab_bar_with("bar", tabs(), vec![]);
+        let fill = |node: &ViewNode| node.props.tokens.get("background").cloned();
+        assert_eq!(fill(&target), Some(t(CHROME_HOVER)));
+        assert_ne!(fill(&plain), fill(&target));
+        let row = named(&target, "row");
+        for tab in &row.children {
+            assert_eq!(fill(tab), Some(t(CHROME_HOVER)));
+            assert_eq!(
+                tab.props.tokens.get("background@selected").cloned(),
+                Some(t(CHROME_GROUND))
+            );
+        }
+    }
+
+    /// The name takes ", pinned", ", preview", ", unsaved", in that order.
+    #[test]
+    fn the_marked_tab_name_carries_its_states_in_order() {
+        let name = |pinned, preview, dirty| {
+            marked(super::DocumentTabState {
+                pinned,
+                preview,
+                dirty,
+                ..Default::default()
+            })
+            .semantics
+            .label
+        };
+        assert_eq!(name(false, false, false).as_deref(), Some("a.rs"));
+        assert_eq!(name(true, false, false).as_deref(), Some("a.rs, pinned"));
+        assert_eq!(name(false, true, false).as_deref(), Some("a.rs, preview"));
+        assert_eq!(name(false, false, true).as_deref(), Some("a.rs, unsaved"));
+        assert_eq!(
+            name(true, true, true).as_deref(),
+            Some("a.rs, pinned, preview, unsaved")
+        );
+    }
+
     /// The actions sit in a fitted track beside the scrolling tabs.
     #[test]
     fn a_tab_bar_with_actions_keeps_them_outside_the_scroll() {
@@ -1170,6 +1519,10 @@ mod tests {
             );
         }
         assert!(on.semantics.selected && !off.semantics.selected);
+        assert!(
+            on.semantics.focus_quiet_on_press && off.semantics.focus_quiet_on_press,
+            "a pressed document tab shows only its selection marks"
+        );
         let bar = |tab: &ViewNode| {
             tab.children
                 .iter()
