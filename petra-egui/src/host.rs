@@ -2712,6 +2712,10 @@ impl<A: App> Host<A> {
                         figure: target.figure,
                         radius: target.radius,
                         clip: target.clip,
+                        // Only a key flies the caret. After a press the
+                        // eye is on the pointer, and a flight from the last
+                        // stop streaks across the window to get there.
+                        fly: self.focus_visible,
                     }),
                     now,
                 );
@@ -8636,8 +8640,8 @@ mod tests {
         assert_eq!(host.pointer().hovered(), Some("/root/run"));
     }
 
-    /// A primary press on a focusable seats keyboard focus so the flying
-    /// caret retargets. Clicking is not a second, silent focus world.
+    /// A primary press on a focusable seats keyboard focus so the caret
+    /// retargets. Clicking is not a second, silent focus world.
     #[test]
     fn a_press_on_a_focusable_moves_the_caret() {
         let (ctx, mut host) = construct(Demo::default());
@@ -8647,6 +8651,35 @@ mod tests {
         step(&ctx, &mut host, press_at(run));
         assert_eq!(host.state().focused.as_deref(), Some("/root/run"));
         assert_eq!(host.caret().id(), Some("/root/run"));
+    }
+
+    /// A press lands the caret on the pressed node on the press's own pass;
+    /// only a key flies it. The shell's tab drag drew a box of accent bands
+    /// in the empty editor, halfway between the status bar, where a key had
+    /// left focus, and the tab under the pointer. Falsify by passing
+    /// `fly: true` from `tick_caret`: the press pass is mid-flight.
+    #[test]
+    fn a_press_lands_the_caret_where_a_key_flies_it() {
+        let (ctx, mut host) = construct(Demo::default());
+        wake(&mut host);
+        settle(&ctx, &mut host, 4);
+        step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
+        assert_eq!(host.state().focused.as_deref(), Some("/root/run"));
+        assert!(host.caret().is_moving(), "a key flies the caret");
+        step(&ctx, &mut host, key_press(Key::Tab, Modifiers::NONE));
+        settle(&ctx, &mut host, 32);
+        assert!(!host.caret().is_moving());
+        assert_ne!(host.state().focused.as_deref(), Some("/root/run"));
+
+        let run = centre_of(&host, "/root/run");
+        step(&ctx, &mut host, press_at(run));
+        assert_eq!(host.state().focused.as_deref(), Some("/root/run"));
+        assert!(
+            !host.caret().is_moving(),
+            "a press flew the caret: {:?}",
+            host.caret().bands()
+        );
+        assert_eq!(host.caret().rect(), Some(settled_caret_bar(&host)));
     }
 
     /// Both shapes of "copy this", and nothing else.
