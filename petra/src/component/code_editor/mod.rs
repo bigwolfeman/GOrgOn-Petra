@@ -160,6 +160,148 @@ pub struct CodeLine {
     /// The document text scale the row is drawn at (the lanes' shapes and
     /// widths follow it).
     pub scale: f32,
+    /// Words drawn into the row that are not its text (a language server's
+    /// inlay hints), by byte of `text`. [`code_line`] splices them in and
+    /// moves the runs, caret and marks after each.
+    pub inlays: Vec<Inlay>,
+}
+
+/// Text drawn inside a row that is not part of it: muted, on a band one
+/// step off the ground, with an optional unbanded space on either side.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Inlay {
+    /// The byte of the row's `text` it stands before.
+    pub at: usize,
+    /// What it says.
+    pub text: String,
+    /// A space before it.
+    pub pad_left: bool,
+    /// A space after it.
+    pub pad_right: bool,
+}
+
+impl Inlay {
+    /// The bytes it adds to the drawn row, padding included (one cell per
+    /// byte for the ASCII a hint is; a wider character takes its own cells).
+    #[must_use]
+    pub fn drawn_len(&self) -> usize {
+        self.text.len() + usize::from(self.pad_left) + usize::from(self.pad_right)
+    }
+
+    /// The cells it takes in a monospace row, padding included.
+    #[must_use]
+    pub fn cells(&self) -> usize {
+        self.text.chars().count() + usize::from(self.pad_left) + usize::from(self.pad_right)
+    }
+}
+
+/// The inlay's ink and band.
+const INLAY_INK: &str = "text.muted";
+const INLAY_BAND: &str = "layer-hover";
+
+/// Splice `inlays` into a row's text, runs, caret and marks. A position at
+/// an inlay's byte stays before it, except where a non-empty mark starts:
+/// that mark begins after it, as the text it marks does.
+fn splice_inlays(
+    text: String,
+    runs: Vec<TextRun>,
+    caret: Option<usize>,
+    marks: Vec<TextMark>,
+    mut inlays: Vec<Inlay>,
+) -> (String, Vec<TextRun>, Option<usize>, Vec<TextMark>) {
+    inlays.retain(|i| i.at <= text.len() && text.is_char_boundary(i.at) && !i.text.is_empty());
+    if inlays.is_empty() {
+        return (text, runs, caret, marks);
+    }
+    inlays.sort_by_key(|i| i.at);
+    // Bytes added before `at`, counting an inlay at `at` when `inclusive`.
+    let shift = |at: usize, inclusive: bool| -> usize {
+        inlays
+            .iter()
+            .filter(|i| i.at < at || (inclusive && i.at == at))
+            .map(Inlay::drawn_len)
+            .sum::<usize>()
+            + at
+    };
+    let mut runs = if runs.is_empty() {
+        vec![TextRun {
+            len: text.len(),
+            ..TextRun::default()
+        }]
+    } else {
+        runs
+    };
+    // Cut the runs at every inlay, then put the inlay's runs between.
+    let mut out_runs = Vec::with_capacity(runs.len() + inlays.len() * 3);
+    let mut out_text =
+        String::with_capacity(text.len() + inlays.iter().map(Inlay::drawn_len).sum::<usize>());
+    let mut next = inlays.iter().peekable();
+    let mut pos = 0;
+    let plain = |len: usize| TextRun {
+        len,
+        ..TextRun::default()
+    };
+    let emit = |inlay: &Inlay, out_runs: &mut Vec<TextRun>, out_text: &mut String| {
+        if inlay.pad_left {
+            out_text.push(' ');
+            out_runs.push(plain(1));
+        }
+        out_text.push_str(&inlay.text);
+        out_runs.push(TextRun {
+            len: inlay.text.len(),
+            foreground: Some(t(INLAY_INK)),
+            background: Some(t(INLAY_BAND)),
+            ..TextRun::default()
+        });
+        if inlay.pad_right {
+            out_text.push(' ');
+            out_runs.push(plain(1));
+        }
+    };
+    runs.reverse();
+    while let Some(mut run) = runs.pop() {
+        while let Some(inlay) = next.peek() {
+            if inlay.at > pos + run.len {
+                break;
+            }
+            let head = inlay.at - pos;
+            if head > 0 {
+                out_runs.push(TextRun {
+                    len: head,
+                    ..run.clone()
+                });
+                out_text.push_str(&text[pos..inlay.at]);
+            }
+            pos = inlay.at;
+            run.len -= head;
+            emit(inlay, &mut out_runs, &mut out_text);
+            next.next();
+        }
+        if run.len > 0 {
+            out_text.push_str(&text[pos..pos + run.len]);
+            pos += run.len;
+            out_runs.push(run);
+        }
+    }
+    // Text past the runs (a short run list) and inlays at the very end.
+    if pos < text.len() {
+        out_text.push_str(&text[pos..]);
+        out_runs.push(plain(text.len() - pos));
+    }
+    for inlay in next {
+        emit(inlay, &mut out_runs, &mut out_text);
+    }
+    let caret = caret.map(|c| shift(c, false));
+    let marks = marks
+        .into_iter()
+        .map(|mut m| {
+            let empty = m.start == m.end;
+            m.start = shift(m.start, !empty);
+            m.end = if empty { m.start } else { shift(m.end, false) };
+            m
+        })
+        .collect();
+    (out_text, out_runs, caret, marks)
 }
 
 impl Default for CodeLine {
@@ -177,6 +319,7 @@ impl Default for CodeLine {
             band: None,
             current: false,
             scale: 1.0,
+            inlays: Vec::new(),
         }
     }
 }
@@ -219,7 +362,9 @@ pub fn code_line(line: CodeLine) -> ViewNode {
         band,
         current,
         scale,
+        inlays,
     } = line;
+    let (content, runs, caret, marks) = splice_inlays(content, runs, caret, marks, inlays);
     let scale = if scale > 0.0 { scale } else { 1.0 };
     let height = LINE_PITCH * scale;
     let shown = if segment == 0 {
@@ -565,8 +710,10 @@ fn flush(key: impl Into<crate::tree::Key>, axis: Axis, children: Vec<ViewNode>) 
 
 #[cfg(test)]
 mod tests {
-    use super::{CodeLine, FoldMark, GutterMark, code_line, code_ruler, code_view};
-    use crate::tree::{MarkShape, NodeKind, TextCursor, TextMark, ViewNode};
+    use super::{
+        CodeLine, FoldMark, GutterMark, Inlay, code_line, code_ruler, code_view, splice_inlays,
+    };
+    use crate::tree::{MarkShape, NodeKind, TextCursor, TextMark, TextRun, ViewNode};
 
     /// An editing code view shows its caret and no focus figure; a
     /// read-only one, which has no caret, keeps the default bar.
@@ -677,5 +824,65 @@ mod tests {
         assert_eq!(edit.kind, NodeKind::Scroll);
         let ruler = find(&edit, "ruler").expect("ruler");
         assert_eq!(ruler.props.opacity, Some(0.0));
+    }
+
+    /// An inlay lands in the text with its own muted, banded run; the runs,
+    /// caret and marks after it move by its length; a caret at its byte
+    /// stays before it, and a mark that starts there begins after it.
+    #[test]
+    fn an_inlay_splices_into_the_row_and_moves_what_follows() {
+        let token = |n: &str| crate::token::TokenName::new(n).expect("token");
+        let runs = vec![
+            TextRun {
+                len: 4,
+                foreground: Some(token("text.primary")),
+                ..TextRun::default()
+            },
+            TextRun {
+                len: 6,
+                ..TextRun::default()
+            },
+        ];
+        let marks = vec![
+            TextMark::new(5..10, MarkShape::Squiggle, token("support-error")),
+            TextMark::new(5..5, MarkShape::Caret, token("text.primary")),
+        ];
+        let inlays = vec![
+            Inlay {
+                at: 5,
+                text: "x:".into(),
+                pad_left: false,
+                pad_right: true,
+            },
+            Inlay {
+                at: 10,
+                text: ": i32".into(),
+                ..Inlay::default()
+            },
+        ];
+        let (text, runs, caret, marks) =
+            splice_inlays("let a = 12".into(), runs, Some(5), marks, inlays);
+        assert_eq!(text, "let ax:  = 12: i32");
+        assert_eq!(runs.iter().map(|r| r.len).sum::<usize>(), text.len());
+        let hint: Vec<&TextRun> = runs.iter().filter(|r| r.background.is_some()).collect();
+        assert_eq!(hint.len(), 2);
+        assert_eq!(hint[0].len, 2);
+        assert_eq!(caret, Some(5), "the caret stays before the hint");
+        assert_eq!(
+            (marks[0].start, marks[0].end),
+            (8, 13),
+            "the squiggle starts after it"
+        );
+        assert_eq!((marks[1].start, marks[1].end), (5, 5));
+        let row = code_line(CodeLine {
+            text: "ab".into(),
+            inlays: vec![Inlay {
+                at: 2,
+                text: "c".into(),
+                ..Inlay::default()
+            }],
+            ..CodeLine::default()
+        });
+        assert!(format!("{row:?}").contains("\"abc\""));
     }
 }
