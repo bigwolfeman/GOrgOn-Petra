@@ -31,6 +31,16 @@ impl Page for RadioButton {
         "Radio button"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{radio_invalid, radio_readonly};
+
+        // Register rows #398 and #399.
+        vec![
+            radio_readonly("var-readonly", "Weekly", true),
+            radio_invalid("var-invalid", "Daily", false, "Choose a schedule"),
+        ]
+    }
+
     /// Carbon's radio-button skeleton (`_radio-button.scss`): the label bar,
     /// 18×100 — the appearance slot is hidden (`display: none`), not
     /// skeletonized.

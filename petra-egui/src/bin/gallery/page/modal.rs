@@ -22,6 +22,8 @@ const DANGER_TRIGGER: &str = "open-danger";
 const DANGER_DIALOG: &str = "danger-dlg";
 const ACK_TRIGGER: &str = "open-ack";
 const ACK_DIALOG: &str = "ack-dlg";
+const PASSIVE_TRIGGER: &str = "open-passive";
+const PASSIVE_DIALOG: &str = "passive-dlg";
 
 /// The width ladder's step (register rows #299–302): Carbon's four modal
 /// sizes as [`ModalSize`]'s width shares. Each step gets a trigger and a
@@ -112,6 +114,8 @@ pub struct Modal {
     danger_open: bool,
     /// Register row #293.
     ack_open: bool,
+    /// Register row #290: the passive dialog is up.
+    passive_open: bool,
     /// The host clock the loading dialog's spinner turns on.
     now: f64,
 }
@@ -119,6 +123,23 @@ pub struct Modal {
 impl Page for Modal {
     fn row(&self) -> &'static str {
         "Modal"
+    }
+
+    /// Register row #290: the passive dialog, a notice with no footer. It
+    /// mounts on its trigger's press like every other dialog on this page,
+    /// and its close is the only way out.
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::modal_passive;
+
+        let mut cells = vec![button(PASSIVE_TRIGGER, "Show notice")];
+        if self.passive_open {
+            cells.push(modal_passive(
+                PASSIVE_DIALOG,
+                "Maintenance tonight",
+                "The store is read-only from 22:00 to 23:00.",
+            ));
+        }
+        cells
     }
 
     fn tick(&mut self, now: f64) {
@@ -209,6 +230,10 @@ impl Page for Modal {
             self.loading_open = false;
             self.danger_open = false;
             self.ack_open = false;
+            self.passive_open = false;
+            true
+        } else if path_has(node, PASSIVE_TRIGGER) {
+            self.passive_open = true;
             true
         } else if path_has(node, TRIGGER) {
             self.open = true;

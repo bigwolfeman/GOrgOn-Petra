@@ -440,6 +440,16 @@ fn lua_catalog_chrome_builds_the_same_tree_as_the_rust_one() {
                 .unwrap_or_else(|e| panic!("a skeleton cell does not cross into Lua: {e}"));
             state.set("skeleton", lua_cell).expect("set state.skeleton");
         }
+        let variant_cells = catalog.variant_cells();
+        if !variant_cells.is_empty() {
+            let wire = serde_json::to_value(&variant_cells)
+                .unwrap_or_else(|e| panic!("variant cells do not serialize: {e}"));
+            let lua_cells = json_to_lua(&lua, &wire)
+                .unwrap_or_else(|e| panic!("variant cells do not cross into Lua: {e}"));
+            state
+                .set("variants", lua_cells)
+                .expect("set state.variants");
+        }
         let cells = catalog.disabled_cells();
         if !cells.is_empty() {
             let wire = serde_json::to_value(&cells)

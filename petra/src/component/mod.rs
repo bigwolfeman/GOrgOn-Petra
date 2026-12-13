@@ -4,47 +4,48 @@
 //! `crate::tree` gives an author twelve node kinds and a bag of style
 //! tokens; nothing there stops a tree from declaring a clickable node with
 //! no role, or a status readout that is a colour and nothing else. This
-//! module is the layer where that stops being possible. Contract C13 (see
-//! `.agents/research/08-22-2026/Petra-Vocabulary-Build/PLAN.md`) fixes the
-//! set at exactly thirteen components, chosen from what `gallery.rs` and the
-//! inspector's planned panels actually compose rather than from what FR-052
-//! could in principle mean:
+//! module is the layer where that stops being possible.
 //!
-//! | Component | Role it sets | Interactive |
-//! |---|---|---|
-//! | [`button`] / [`primary_button`] | `Role::Button` | yes |
-//! | [`text`] | none | no |
-//! | [`heading`] | none | no |
-//! | [`field`] | `Role::TextInput` | yes |
-//! | [`checkbox`] | `Role::Button` + selected | yes |
-//! | [`radio`] | `Role::Button` + selected | yes |
-//! | [`toggle`] | `Role::Button` + selected | yes |
-//! | [`tab_bar`] | `Role::TabList` | no |
-//! | [`tab`] | `Role::Tab` + selected | yes |
-//! | [`progress`] | `Role::Progress` | no |
-//! | [`status`] | `Role::Status` | no |
-//! | [`section`] / [`section_plain`] | none | no |
-//! | [`list_row`] | `Role::ListItem` + selected | yes |
+//! # What the set is
 //!
-//! [`icon`] is not a fourteenth C13 component. It is a visual part a labeled
-//! control composes (FR-026): a canvas that draws a named [`IconMark`], with
-//! no role and no interactions of its own. The control that contains it still
-//! owns the label. A swatch is not an icon.
+//! IBM Carbon v11's documented components, all of them (spec 005 FR-001,
+//! FR-020). The inventory, not a list chosen from what one page composed,
+//! says what exists: each of Carbon's 42 documented rows is either built
+//! here or excluded with a written reason, and `cargo xtask carbon coverage`
+//! fails on a row that is neither. Anything outside Carbon (the workbench
+//! chrome in `button.rs` and `chrome_strip.rs`, the code editor in
+//! [`code_editor`]) needs a written reason in its own module doc.
 //!
-//! `Role::Dialog`, `Role::List`, and `Role::Table` each appear once in the
-//! gallery and stay expressed through the primitives directly — a component
-//! with one consumer is a helper, not a library member, and C13 draws the
-//! line there deliberately.
+//! Every public constructor that a plugin can reach is also a row in
+//! [`registry`], with the same name, a parameter shape and a Lua builder, so
+//! a Rust page and a Lua plugin compose the same nodes.
 //!
-//! Thirteen **components**. [`primary_button`] is [`button`] with the
-//! accent spent on it, not a fourteenth thing: same role, same
-//! interactions, same body (`button::labelled`); what differs is two
-//! colours and an elevation. [`icon`] is a mark those shapes carry, not
-//! a fifteenth. C13 fixed the set of *shapes an author can compose*.
-//! Emphasis is a property of one of those shapes rather than a new one.
-//! The alternative — an `emphasis: Emphasis` parameter on `button` —
-//! was refused because every existing call site would have had to name a
-//! default, which is a lot of churn to express "this one is louder".
+//! # Contract C13, retired
+//!
+//! This module began (2026-08-22) under contract C13, which fixed the set at
+//! thirteen components chosen from what `gallery.rs` and the inspector's
+//! planned panels composed (`.agents/research/08-22-2026/Petra-Vocabulary-Build/PLAN.md`).
+//! Spec 005 FR-020 supersedes that rule. The thirteen did not go away; each
+//! was rebuilt to Carbon's anatomy in its own file ([`button`] and
+//! [`primary_button`] in `button.rs`, [`field`] in `field.rs`,
+//! [`checkbox`]/[`radio`]/[`toggle`] in `controls.rs`, [`tab`]/[`tab_bar`]
+//! in `tabs.rs`, [`progress`] in `progress.rs`, and so on) and is re-exported
+//! below. No constructor body lives in this file any more, and nothing
+//! here limits the set to thirteen. Two C13 rules survive because they are
+//! FR-058's rules, not C13's: the role and label are set inside the body
+//! (below), and a constructor with one consumer is a helper, not a library
+//! member ([`kit`] holds those).
+//!
+//! [`icon`] is a visual part a labeled control composes (FR-026): a canvas
+//! that draws a named [`IconMark`], with no role and no interactions of its
+//! own. The control that contains it still owns the label. A swatch is not
+//! an icon.
+//!
+//! Emphasis is a property of a shape rather than a new one:
+//! [`primary_button`] is [`button`] with the accent spent on it, same role,
+//! same interactions, same body (`button::labelled`). The alternative, an
+//! `emphasis: Emphasis` parameter on `button`, was refused because every
+//! call site would have had to name a default.
 //!
 //! # How FR-058 is enforced
 //!
@@ -303,7 +304,10 @@ pub use pagination_nav::{
 pub use popover::{
     popover, popover_border, popover_caret, popover_tab, popover_with, popover_with_placement,
 };
-pub use progress::{progress, progress_sm, progress_with_helper};
+pub use progress::{
+    advance_ambient_progress, indeterminate_phase, indeterminate_span, progress,
+    progress_indeterminate, progress_indeterminate_sm, progress_sm, progress_with_helper,
+};
 pub use progress_indicator::{
     progress_indicator, progress_indicator_interactive, progress_step, progress_step_interactive,
 };
@@ -342,8 +346,8 @@ pub use tabs::{
     document_tab_marked, tab, tab_bar, tab_with_icon, vertical_tab, vertical_tab_bar,
 };
 pub use tag::{
-    COUNT_TAG_HEIGHT, dismissible_tag, selectable_tag, tag, tag_count, tag_lg, tag_operational,
-    tag_sm, tag_status, tag_with_avatar,
+    COUNT_TAG_HEIGHT, TagColor, TagForm, TagSize, dismissible_tag, selectable_tag, tag,
+    tag_colored, tag_count, tag_lg, tag_operational, tag_sm, tag_status, tag_with_avatar,
 };
 pub use text::{heading, text, text_xs};
 pub use textarea::{
@@ -379,6 +383,21 @@ use crate::token::{
     BORDER_SUBTLE_TOKENS, FIELD_TOKENS, LAYER_STATE_TOKENS, LAYER_TOKENS, TokenName,
 };
 use crate::tree::{InsetRefs, Interaction, Key, NodeKind, ViewNode};
+
+/// Advance every ambient component under `root` to host clock `now`: the
+/// loading spinners, the skeleton pulse, and the indeterminate progress bar.
+///
+/// A contributed tree is an owned snapshot, so a component that moves on its
+/// own would paint the moment it was published. The host calls this one
+/// function on each contribution, each pass, and a new ambient component
+/// joins the list here rather than at every host. `reduced` is the host's
+/// reduced-motion setting; each component decides what it means (the
+/// skeleton rests, the spinner and the bar keep moving, as Carbon's do).
+pub fn advance_ambient(root: &mut ViewNode, now: f64, reduced: bool) {
+    advance_ambient_spinners(root, now);
+    advance_ambient_skeletons(root, now, reduced);
+    advance_ambient_progress(root, now);
+}
 
 /// The deepest seat [`on_layer`] will honour.
 ///

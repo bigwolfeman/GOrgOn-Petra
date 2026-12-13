@@ -1,13 +1,71 @@
 //! Inventory row 33, Tag.
 
-use gorgon_petra::component::{dismissible_tag, section, selectable_tag, tag, tag_operational};
+use gorgon_petra::component::{
+    TagColor, TagForm, TagSize, dismissible_tag, section, selectable_tag, tag, tag_colored,
+    tag_operational,
+};
 use gorgon_petra::input::InputEvent;
 use gorgon_petra::tree::ViewNode;
 
 use super::Page;
-use super::common::{body, path_has, sp};
+use super::common::{body, filled_body, path_has, sp};
 
 const TAG_SEL: &str = "tag-sel";
+
+/// The words a coloured cell carries: its colour's name, so the page reads
+/// the same to a reader who cannot tell the hues apart.
+fn colour_name(color: TagColor) -> &'static str {
+    match color {
+        TagColor::Red => "Red",
+        TagColor::Magenta => "Magenta",
+        TagColor::Purple => "Purple",
+        TagColor::Blue => "Blue",
+        TagColor::Cyan => "Cyan",
+        TagColor::Teal => "Teal",
+        TagColor::Green => "Green",
+        TagColor::Gray => "Gray",
+        TagColor::CoolGray => "Cool gray",
+        TagColor::WarmGray => "Warm gray",
+        TagColor::HighContrast => "High contrast",
+        TagColor::Outline => "Outline",
+    }
+}
+
+/// Every colour on every coloured form, one colour to a row: read-only,
+/// dismissible, operational (VARIANTS rows 485-496).
+fn colour_grid() -> ViewNode {
+    use gorgon_petra::geom::Align;
+    use gorgon_petra::tree::{NodeKind, Props, TrackSize};
+
+    let forms = [
+        TagForm::ReadOnly,
+        TagForm::Dismissible,
+        TagForm::Operational,
+    ];
+    let cells = TagColor::ALL
+        .into_iter()
+        .flat_map(|color| {
+            forms.into_iter().map(move |form| {
+                tag_colored(
+                    format!("colour-{color:?}-{form:?}"),
+                    colour_name(color),
+                    color,
+                    TagSize::Md,
+                    form,
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    ViewNode::new(NodeKind::Grid, "colours")
+        .with_props(Props {
+            columns: vec![TrackSize::FitContent; forms.len()],
+            column_spacing: sp("spacing-05"),
+            row_spacing: sp("spacing-03"),
+            align: Some(Align::Start),
+            ..Props::default()
+        })
+        .with_children(cells)
+}
 
 /// Live state of the Tag page.
 #[derive(Default)]
@@ -86,6 +144,27 @@ impl Page for Tag {
                         tag_lg("size-tag-lg", "Tag"),
                     ],
                 ),
+                // A coloured tag keeps the ladder on every form.
+                row(
+                    "size-colour",
+                    sp("spacing-03"),
+                    [TagSize::Sm, TagSize::Md, TagSize::Lg]
+                        .into_iter()
+                        .flat_map(|size| {
+                            [TagForm::Dismissible, TagForm::Operational]
+                                .into_iter()
+                                .map(move |form| {
+                                    tag_colored(
+                                        format!("size-colour-{size:?}-{form:?}"),
+                                        "Blue",
+                                        TagColor::Blue,
+                                        size,
+                                        form,
+                                    )
+                                })
+                        })
+                        .collect(),
+                ),
             ],
         )]
     }
@@ -103,11 +182,46 @@ impl Page for Tag {
             vec![
                 dismissible_tag("disabled-dismiss", "Prod"),
                 selectable_tag("disabled-select", "Prod", false),
+                // A disabled coloured tag drops its hue (Carbon's
+                // `tag-theme($layer, $text-disabled)`).
+                tag_colored(
+                    "disabled-colour",
+                    "Red",
+                    TagColor::Red,
+                    TagSize::Md,
+                    TagForm::Dismissible,
+                ),
             ],
         ))]
     }
 
     fn body(&self) -> ViewNode {
+        // Stretched, so every section card spans the page as the
+        // catalog's own sections do; a plain column hugs each card to
+        // its content and the cards stair-step.
+        filled_body(
+            "tag-sections",
+            sp("spacing-07"),
+            vec![
+                self.forms(),
+                section("colour", "Colours", vec![colour_grid()]),
+            ],
+        )
+    }
+
+    fn handle(&mut self, _event: &InputEvent, node: &str) -> bool {
+        if path_has(node, TAG_SEL) {
+            self.tag_sel = !self.tag_sel;
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+impl Tag {
+    /// The four uncoloured forms.
+    fn forms(&self) -> ViewNode {
         section(
             "tags",
             "Tags",
@@ -132,14 +246,5 @@ impl Page for Tag {
                 ],
             )],
         )
-    }
-
-    fn handle(&mut self, _event: &InputEvent, node: &str) -> bool {
-        if path_has(node, TAG_SEL) {
-            self.tag_sel = !self.tag_sel;
-        } else {
-            return false;
-        }
-        true
     }
 }

@@ -50,6 +50,19 @@ impl Page for NumberInput {
         "Number input"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{
+            number_input_invalid, number_input_nosteppers, number_input_readonly,
+        };
+
+        // Register rows #329, #341, #343.
+        vec![
+            number_input_nosteppers("var-nosteppers", "Retries", "3"),
+            number_input_readonly("var-readonly", "Retries", "3"),
+            number_input_invalid("var-invalid", "Retries", "40", "At most 10"),
+        ]
+    }
+
     /// Carbon's number-input skeleton (`_number-input.scss`): the field
     /// block sized to the input — `layout.size('height')`, 32/40/48 by step.
     fn skeleton(&self, now: f64) -> Option<ViewNode> {

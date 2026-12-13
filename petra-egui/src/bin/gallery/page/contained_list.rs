@@ -24,6 +24,20 @@ impl Page for ContainedList {
         "Contained list"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{IconMark, contained_list, list_row_with};
+
+        // Register row #94: rows that lead with an icon.
+        vec![contained_list(
+            "var-icons",
+            "With icons",
+            vec![
+                list_row_with("var-icon-0", "Notes", false, Some(IconMark::Document), None),
+                list_row_with("var-icon-1", "Sync", false, Some(IconMark::Cloud), None),
+            ],
+        )]
+    }
+
     /// Carbon's contained-list ramp (slice-a "Sizes"): on-page sm 32 /
     /// md 40 / lg 48 with header and rows matching, xl header 48 / row 64,
     /// and the disclosed pair — header 32 / row 48 — beside them. Each

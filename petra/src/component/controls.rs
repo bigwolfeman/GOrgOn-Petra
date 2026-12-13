@@ -1,7 +1,7 @@
 //! `checkbox`, `radio`, and `toggle` — the three binary controls.
 //!
-//! All three carry `Role::Button` plus a declared `selected` state (C13's
-//! table): a checked checkbox, a chosen radio, and an "on" toggle are the
+//! All three carry `Role::Button` plus a declared `selected` state: a
+//! checked checkbox, a chosen radio, and an "on" toggle are the
 //! same semantic fact — one control is presently true — worn by three
 //! different shapes. The shape channel is corner radius, which is enough
 //! here and only here: a square and a circle are the two ends of the rect

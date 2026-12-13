@@ -113,15 +113,14 @@ impl CanvasAssets for NoAssets {
     }
 }
 
-/// The existing host image registry, exposed to a canvas under the reserved
-/// owner [`AssetRef::HOST_OWNER`].
+/// The host's image registry, exposed to a canvas by full `owner/name`.
 ///
 /// `contracts/draw-list.md` §9's compatibility clause, made real rather than
 /// promised: a bare image string a host already registered through
 /// [`crate::image::ImageSources`] is reachable from a draw list as
 /// `host/<name>`, with no second registry and no re-upload. An asset under
-/// any other owner does not resolve here — that is the plugin-owned half of
-/// §9 and it belongs to the asset registry work, not to this adapter.
+/// any other owner resolves only if that owner registered it: two owners'
+/// `cat.png` are two pictures, and neither answers for the other.
 pub struct HostImages<'a> {
     sources: &'a mut crate::image::ImageSources,
     ctx: &'a egui::Context,
@@ -136,10 +135,7 @@ impl<'a> HostImages<'a> {
 
 impl CanvasAssets for HostImages<'_> {
     fn texture(&mut self, asset: &AssetRef) -> Option<(egui::TextureId, Vec2)> {
-        if asset.owner != AssetRef::HOST_OWNER {
-            return None;
-        }
-        let handle = self.sources.resolve(self.ctx, &asset.name)?;
+        let handle = self.sources.resolve_asset(self.ctx, asset)?;
         let size = handle.size_vec2();
         Some((handle.id(), size))
     }
@@ -1156,7 +1152,7 @@ mod tests {
         assert!(report.is_complete(), "{report:?}");
 
         // An asset under any other owner is not the host's, and does not
-        // resolve here.
+        // resolve to the host's picture of the same name.
         let foreign = DrawList::new(vec![Command::Sprite {
             asset: AssetRef::new("plugin.weather", "cat.png"),
             dst: PetraRect::new(0.0, 0.0, 16.0, 16.0),

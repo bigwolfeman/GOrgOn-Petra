@@ -50,6 +50,14 @@ impl Page for FileUploader {
         "File uploader"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::file_uploader;
+
+        // Register rows #197, #198, #204: the plain uploader, no
+        // description line.
+        vec![file_uploader("var-uploader", "Add files")]
+    }
+
     /// The documented disabled state (spec 008 T025, register row 207): the
     /// drop zone's edge and the item's delete glyph fade to their
     /// `@disabled` inks and the label reads in `text.muted` (slice-b).

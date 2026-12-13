@@ -27,8 +27,11 @@
 //!    reason; put the muted ink on a layer, or the faint one on the fill,
 //!    and the test fails;
 //! 3. **the chrome** — every `*@disabled` binding in the subtree is one of
-//!    the four register tokens, each with its resting half (the resting-
-//!    binding invariant, per node).
+//!    the register tokens, each with its resting half (the resting-binding
+//!    invariant, per node). One ground sits outside the register: a part
+//!    whose resting fill carries meaning (a coloured tag's hue) returns to
+//!    [`PLAIN_GROUND`], the fill its plain form rests on, through
+//!    `background@disabled` and no other slot.
 //!
 //! The per-state cases live in `disabled_states/slice_a.rs` through
 //! `slice_f.rs` — one test per manifest row
@@ -70,6 +73,12 @@ const REGISTER: [&str; 5] = [
     "icon-on-color-disabled",
     "button-disabled",
 ];
+
+/// The plain ground a coloured part returns to when disabled
+/// (`contracts/disabled.md` row 506): the fill the uncoloured form rests on,
+/// so a disabled coloured tag and a disabled plain tag draw the same pill.
+/// Allowed on `background@disabled` only; its label takes [`LABEL_INK`].
+const PLAIN_GROUND: &str = "surface.raised";
 
 /// WCAG 2.1 SC 1.4.3 at AA for body text — the floor T027 measures against.
 const FLOOR: f32 = 4.5;
@@ -227,10 +236,11 @@ fn assert_no_half_bindings(what: &str, node: &ViewNode) {
         let Some(resting) = slot.strip_suffix("@disabled") else {
             continue;
         };
+        let plain_ground = slot == "background@disabled" && token.as_str() == PLAIN_GROUND;
         assert!(
-            REGISTER.contains(&token.as_str()),
+            REGISTER.contains(&token.as_str()) || plain_ground,
             "{what}: `{}` binds {slot} -> {token}, outside the register \
-             {REGISTER:?}",
+             {REGISTER:?} (a ground may only return to `{PLAIN_GROUND}`)",
             node.key.as_str()
         );
         assert!(

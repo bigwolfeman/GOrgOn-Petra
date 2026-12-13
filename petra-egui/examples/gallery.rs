@@ -42,8 +42,8 @@
 //! # What it composes from
 //!
 //! Everything the component library covers comes from the component library
-//! ([`gorgon_petra::component`], thirteen names). The primitives are reached
-//! for only where C13 deliberately stops: `Grid` track sizing, `Scroll`,
+//! ([`gorgon_petra::component`]). The primitives are reached for only where
+//! the library stops: `Grid` track sizing, `Scroll`,
 //! `Collection`, `Overlay`, `Surface`, `Separator`, `Spacer`, and the two
 //! hosted kinds. Three gaps in the library turned up while writing this page
 //! and are worked around here rather than papered over — see [`muted`] and
@@ -111,7 +111,7 @@ use gorgon_petra_egui::paint::{CustomPaintCtx, CustomPainters};
 
 /// The shared authoring helpers of this page and `parity.rs`'s — the token
 /// references, the text roles the component library does not carry, and the
-/// primitive shapes C13 leaves to the primitives. Included per-target via
+/// primitive shapes the library leaves to the primitives. Included per-target via
 /// `#[path]`, so this example stays one self-contained build target and the
 /// wasm canary cannot break on this page's edits.
 #[path = "support/mod.rs"]

@@ -1,8 +1,9 @@
 //! Inventory row 21, Notification.
 
 use gorgon_petra::component::{
-    NotificationKind, notification_actionable_kind, notification_callout,
-    notification_inline_actionable_kind, notification_inline_kind, section,
+    NotificationKind, button, notification_actionable_kind, notification_callout,
+    notification_inline_actionable_kind, notification_inline_kind, notification_toast_kind,
+    section,
 };
 use gorgon_petra::input::InputEvent;
 use gorgon_petra::tree::ViewNode;
@@ -13,6 +14,9 @@ use super::common::{body, path_has, sp};
 /// The toast's action button, keyed by [`gorgon_petra::component`]'s own
 /// `action_button`, so a press names this segment.
 const ACTION: &str = "action";
+
+/// The Variants section's switch between the two toast forms.
+const TOAST_FORM: &str = "toast-form";
 
 /// The four kinds in Carbon's own order (`Notification.js`'s icon map).
 const KINDS: [(NotificationKind, &str, &str, &str); 4] = [
@@ -56,11 +60,19 @@ const OPENS_ON: usize = 2;
 /// the word "finished".
 pub struct Notification {
     kind: usize,
+    /// Register row #308: the docked toast is the plain form (no action)
+    /// rather than the actionable one. One toast at a time, because a toast
+    /// docks in the viewport's corner whatever its parent is, and two would
+    /// land on one spot.
+    plain: bool,
 }
 
 impl Default for Notification {
     fn default() -> Self {
-        Self { kind: OPENS_ON }
+        Self {
+            kind: OPENS_ON,
+            plain: false,
+        }
     }
 }
 
@@ -73,6 +85,17 @@ impl Notification {
 impl Page for Notification {
     fn row(&self) -> &'static str {
         "Notification"
+    }
+
+    /// Register row #308: the switch between the toast's two forms. The
+    /// plain toast takes the docked toast's place rather than joining it.
+    fn variants(&self) -> Vec<ViewNode> {
+        let label = if self.plain {
+            "Show the actionable toast"
+        } else {
+            "Show the plain toast"
+        };
+        vec![button(TOAST_FORM, label)]
     }
 
     /// The documented disabled state (spec 008 T025, register row 321): the
@@ -130,7 +153,11 @@ impl Page for Notification {
                     body("kinds", sp("spacing.md"), inline),
                     // The toast, keyed as it has been since round 2 so its
                     // `nt/panel` path stays the one `shots.rs` photographs.
-                    notification_actionable_kind("nt", kind, title, message, "Next kind"),
+                    if self.plain {
+                        notification_toast_kind("nt", kind, title, message)
+                    } else {
+                        notification_actionable_kind("nt", kind, title, message, "Next kind")
+                    },
                     // Register row #311. A leading rail, not a status hue.
                     notification_callout(
                         "nt-callout",
@@ -145,6 +172,10 @@ impl Page for Notification {
     fn handle(&mut self, _event: &InputEvent, node: &str) -> bool {
         if path_has(node, ACTION) {
             self.kind = (self.kind + 1) % KINDS.len();
+            return true;
+        }
+        if path_has(node, TOAST_FORM) {
+            self.plain = !self.plain;
             return true;
         }
         false

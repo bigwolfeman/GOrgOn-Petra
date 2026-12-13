@@ -2765,6 +2765,7 @@ pub fn standard_vocabulary() -> Vocabulary {
         );
     // A workbench frame's flat surfaces (`crate::token::chrome`).
     crate::token::chrome::declare(&mut vocab);
+    crate::token::tag::declare(&mut vocab);
 
     vocab
 }
@@ -2786,6 +2787,7 @@ fn build(palette: &Palette) -> Theme {
 
     insert_layer_set(&mut values, palette.layers);
     crate::token::chrome::insert(&mut values, palette.id);
+    crate::token::tag::insert(&mut values, palette.id);
     insert_accent(&mut values, palette);
     insert_border(&mut values, &palette.border());
     insert_rule_material(&mut values, palette.layers);
@@ -6156,6 +6158,11 @@ mod tests {
                     || name.starts_with("status.")
                     || name.starts_with("support-")
                     || name.starts_with("syntax.")
+                    // Carbon's tag hues, gated by `tag::tests`: the label
+                    // clears 4.5:1 on every fill, and
+                    // `tag_hues_collapse_for_a_dichromat_so_the_label_carries_it`
+                    // pins why the label, never the hue, is the meaning.
+                    || name.starts_with("tag-")
                     // The diff row bands, gated by
                     // `syntax::tests::the_diff_bands_step_off_the_ground_by_lightness`:
                     // a tint of the diff inks' hues whose meaning the `+`

@@ -1610,6 +1610,79 @@ mod tests {
         );
     }
 
+    /// Photograph whole every page whose spec 005 sections sit below the fold.
+    ///
+    /// `every_built_page_rasterizes_to_more_than_one_colour` shoots each page
+    /// at the catalog's own 1200×900 window, so a section placed after the
+    /// body (a page's Variants cells, Tag's colour grid, Progress bar's busy
+    /// bars) is often past the bottom of that picture and nobody sees it.
+    /// This camera opens a window tall enough to hold the whole page, checks
+    /// that the named section ends inside it (so the picture really holds
+    /// it), and writes `<nn>-<page>-whole.png`.
+    #[test]
+    fn every_page_with_a_section_below_the_fold_is_photographed_whole() {
+        const TALL: [f32; 2] = [1200.0, 3600.0];
+        for (page, section, name) in [
+            ("Tag", "colour", "33-tag-whole"),
+            ("Progress bar", "busy", "25-progress-bar-whole"),
+            ("Accordion", "variants", "01-accordion-whole"),
+            ("Breadcrumb", "variants", "03-breadcrumb-whole"),
+            ("Checkbox", "variants", "05-checkbox-whole"),
+            ("Contained list", "variants", "07-contained-list-whole"),
+            ("Date picker", "variants", "10-date-picker-whole"),
+            ("Dropdown", "variants", "11-dropdown-whole"),
+            ("File uploader", "variants", "12-file-uploader-whole"),
+            ("Modal", "variants", "20-modal-whole"),
+            ("Notification", "variants", "21-notification-whole"),
+            ("Number input", "variants", "22-number-input-whole"),
+            ("Radio button", "variants", "27-radio-button-whole"),
+            ("Select", "variants", "29-select-whole"),
+            ("Slider", "variants", "30-slider-whole"),
+            ("Toggle", "variants", "36-toggle-whole"),
+            (
+                "UI shell right panel",
+                "variants",
+                "42-ui-shell-right-panel-whole",
+            ),
+        ] {
+            let mut cam = Camera::at_window(page, TALL);
+            let rect = cam.rect(section);
+            assert!(
+                rect.h > 0.0 && rect.bottom() <= TALL[1],
+                "{page}: section `{section}` is placed at {rect:?}, outside the \
+                 {TALL:?} window, so the whole-page shot would not hold it"
+            );
+            cam.shoot(name);
+        }
+
+        // Three of those cells show their variant only after a press: the
+        // passive modal, the plain toast, and the breadcrumb's hidden
+        // crumbs. A resting shot of a trigger proves none of them.
+        for (page, press, appears, name) in [
+            ("Modal", "open-passive", "passive-dlg", "20-modal-passive"),
+            (
+                "Notification",
+                "toast-form",
+                "nt",
+                "21-notification-plain-toast",
+            ),
+            (
+                "Breadcrumb",
+                "var-overflow/overflow/trigger",
+                "var-overflow/overflow/hidden",
+                "03-breadcrumb-overflow-open",
+            ),
+        ] {
+            let mut cam = Camera::at_window(page, TALL);
+            cam.click(press);
+            assert!(
+                cam.has(appears),
+                "{page}: pressing `{press}` did not place `{appears}`"
+            );
+            cam.shoot(name);
+        }
+    }
+
     /// Photograph every page the T0 batch changed, in both themes.
     ///
     /// The batch added a disabled treatment to checkbox, radio and toggle, a

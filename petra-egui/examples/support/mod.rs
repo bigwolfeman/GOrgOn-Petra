@@ -1,6 +1,6 @@
 //! The example pages' shared authoring helpers: the token references, the
 //! text roles the component library does not carry, and the primitive shapes
-//! C13 leaves to the primitives.
+//! the library leaves to the primitives.
 //!
 //! `gallery.rs` and `parity.rs` each include this file with
 //! `#[path = "support/mod.rs"] mod support;`, so every example compiles its
@@ -72,7 +72,7 @@ pub fn pad(horizontal: &str, vertical: &str) -> InsetRefs {
 /// Body text in the muted tone.
 ///
 /// **Library gap 1.** [`text`] binds `text.primary` and takes no tone
-/// argument, so there is no muted run in C13's set. Rather than hand-rolling
+/// argument, so the library has no muted run. Rather than hand-rolling
 /// a `NodeKind::Text` — which would re-decide the kind, the typography step
 /// and the wrap policy this has no business re-deciding — this composes
 /// the component and rebinds the one slot it needs. The kind, the type step
@@ -158,7 +158,7 @@ pub fn disabled_button(key: &str, label: &str, depth: usize) -> ViewNode {
 }
 
 // ---------------------------------------------------------------------------
-// Primitive helpers: the shapes C13 deliberately leaves to the primitives
+// Primitive helpers: the shapes the library leaves to the primitives
 // ---------------------------------------------------------------------------
 
 /// A horizontal stack. `align` is explicit at every call site rather than
@@ -420,7 +420,7 @@ pub fn surface(key: &str, layer: Layer, policy: InputPolicy) -> ViewNode {
 }
 
 /// The three track-sizing rules, a spacer and a rule — the `Grid`
-/// vocabulary C13 leaves to the primitives, carrying `Role::Table`
+/// vocabulary the library leaves to the primitives, carrying `Role::Table`
 /// because a grid of labelled cells is what a table is.
 pub fn layout_card() -> ViewNode {
     let grid = ViewNode::new(NodeKind::Grid, "tracks")

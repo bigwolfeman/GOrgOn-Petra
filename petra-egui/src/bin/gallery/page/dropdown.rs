@@ -32,6 +32,16 @@ impl Page for Dropdown {
         "Dropdown"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{dropdown_invalid, dropdown_readonly};
+
+        // Register rows #189 and #193.
+        vec![
+            dropdown_invalid("var-invalid", "Region", "Choose one", "Pick a region"),
+            dropdown_readonly("var-readonly", "Region", "us-east"),
+        ]
+    }
+
     /// The warning cell (spec 008 US4, FR-019): the dropdown's own
     /// `dropdown_warning`, one cell — the state the slice documents.
     fn warning(&self) -> Vec<ViewNode> {

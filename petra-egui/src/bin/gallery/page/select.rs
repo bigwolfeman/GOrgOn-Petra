@@ -29,6 +29,16 @@ impl Page for Select {
         "Select"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{select_invalid, select_readonly};
+
+        // Register rows #429 and #433.
+        vec![
+            select_invalid("var-invalid", "Theme", "Choose an option", "Choose a theme"),
+            select_readonly("var-readonly", "Theme", "Gray 100"),
+        ]
+    }
+
     /// The warning cell (spec 008 US4, FR-019): the select's own
     /// `select_warning`, one cell — the state the slice documents.
     fn warning(&self) -> Vec<ViewNode> {

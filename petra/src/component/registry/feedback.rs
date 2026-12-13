@@ -15,7 +15,8 @@
 //!
 //! `loading.rs` and `progress.rs` each carry real `pub fn ... -> ViewNode`
 //! constructors (`loading`/`loading_sm`, `progress`/`progress_sm`/
-//! `progress_with_helper`); `tag.rs` carries seven. Spec 005's tasks.md still
+//! `progress_with_helper`, `progress_indeterminate`/`progress_indeterminate_sm`);
+//! `tag.rs` carries eleven. Spec 005's tasks.md still
 //! shows T086/T094/T102 unchecked, but the checkbox is a bookkeeping gap,
 //! not an implementation one — all three are registered below like every
 //! other constructor in this file.
@@ -184,6 +185,130 @@ impl ParamShape for TagStatusParams {
          \"triangle\" | \"square\" | \"diamond\" | \"octagon\", text: string } }";
 }
 
+/// [`lib::TagColor`] as an agent writes it: Carbon's own class suffixes.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum TagColorWire {
+    Red,
+    Magenta,
+    Purple,
+    Blue,
+    Cyan,
+    Teal,
+    Green,
+    Gray,
+    CoolGray,
+    WarmGray,
+    HighContrast,
+    Outline,
+}
+impl From<TagColorWire> for lib::TagColor {
+    fn from(w: TagColorWire) -> Self {
+        match w {
+            TagColorWire::Red => Self::Red,
+            TagColorWire::Magenta => Self::Magenta,
+            TagColorWire::Purple => Self::Purple,
+            TagColorWire::Blue => Self::Blue,
+            TagColorWire::Cyan => Self::Cyan,
+            TagColorWire::Teal => Self::Teal,
+            TagColorWire::Green => Self::Green,
+            TagColorWire::Gray => Self::Gray,
+            TagColorWire::CoolGray => Self::CoolGray,
+            TagColorWire::WarmGray => Self::WarmGray,
+            TagColorWire::HighContrast => Self::HighContrast,
+            TagColorWire::Outline => Self::Outline,
+        }
+    }
+}
+
+/// [`lib::TagSize`] on the wire. Absent means `md`, Carbon's default.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum TagSizeWire {
+    Sm,
+    #[default]
+    Md,
+    Lg,
+}
+impl From<TagSizeWire> for lib::TagSize {
+    fn from(w: TagSizeWire) -> Self {
+        match w {
+            TagSizeWire::Sm => Self::Sm,
+            TagSizeWire::Md => Self::Md,
+            TagSizeWire::Lg => Self::Lg,
+        }
+    }
+}
+
+/// [`lib::TagForm`] on the wire. Absent means read-only.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum TagFormWire {
+    #[default]
+    ReadOnly,
+    Dismissible,
+    Operational,
+}
+impl From<TagFormWire> for lib::TagForm {
+    fn from(w: TagFormWire) -> Self {
+        match w {
+            TagFormWire::ReadOnly => Self::ReadOnly,
+            TagFormWire::Dismissible => Self::Dismissible,
+            TagFormWire::Operational => Self::Operational,
+        }
+    }
+}
+
+/// `tag_colored(key, label, color, size, form)`.
+///
+/// The label is checked here, at deserialization, so a plugin that sends a
+/// blank one gets a parameter error naming the reason rather than reaching
+/// the constructor's panic: a coloured tag's words are its meaning.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "TagColoredWire")]
+struct TagColoredParams {
+    key: Key,
+    label: String,
+    color: TagColorWire,
+    size: TagSizeWire,
+    form: TagFormWire,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TagColoredWire {
+    key: Key,
+    label: String,
+    color: TagColorWire,
+    #[serde(default)]
+    size: TagSizeWire,
+    #[serde(default)]
+    form: TagFormWire,
+}
+impl TryFrom<TagColoredWire> for TagColoredParams {
+    type Error = String;
+    fn try_from(w: TagColoredWire) -> Result<Self, String> {
+        if w.label.trim().is_empty() {
+            return Err(
+                "a coloured tag needs a non-blank label: its words are the meaning, the hue is not"
+                    .to_owned(),
+            );
+        }
+        Ok(Self {
+            key: w.key,
+            label: w.label,
+            color: w.color,
+            size: w.size,
+            form: w.form,
+        })
+    }
+}
+impl ParamShape for TagColoredParams {
+    const LUAU: &'static str = "{ key: string, label: string, color: \"red\" | \"magenta\" | \
+         \"purple\" | \"blue\" | \"cyan\" | \"teal\" | \"green\" | \"gray\" | \"cool-gray\" | \
+         \"warm-gray\" | \"high-contrast\" | \"outline\", size: (\"sm\" | \"md\" | \"lg\")?, \
+         form: (\"read-only\" | \"dismissible\" | \"operational\")? }";
+}
+
 // ---------------------------------------------------------------------
 // This group's constructors.
 // ---------------------------------------------------------------------
@@ -310,6 +435,14 @@ pub const ENTRIES: &[Entry] = &[
     row!("progress_sm", KeyLabelNumber, |p| lib::progress_sm(
         p.key, p.label, p.value
     )),
+    // `value` is the host clock in seconds, as `loading`'s is; the host walk
+    // (`component::advance_ambient`) moves the block after mount.
+    row!("progress_indeterminate", KeyLabelNumber, |p| {
+        lib::progress_indeterminate(p.key, p.label, f64::from(p.value))
+    }),
+    row!("progress_indeterminate_sm", KeyLabelNumber, |p| {
+        lib::progress_indeterminate_sm(p.key, p.label, f64::from(p.value))
+    }),
     row!("progress_with_helper", ProgressWithHelperParams, |p| {
         lib::progress_with_helper(p.key, p.label, p.value, p.helper)
     }),
@@ -341,6 +474,13 @@ pub const ENTRIES: &[Entry] = &[
     )),
     row!("selectable_tag", KeyLabelSelected, |p| lib::selectable_tag(
         p.key, p.label, p.selected
+    )),
+    row!("tag_colored", TagColoredParams, |p| lib::tag_colored(
+        p.key,
+        p.label,
+        p.color.into(),
+        p.size.into(),
+        p.form.into()
     )),
     row!("tag_with_avatar", KeyLabelAvatar, |p| lib::tag_with_avatar(
         p.key, p.label, p.avatar

@@ -46,6 +46,25 @@ impl Page for Accordion {
         "Accordion"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{accordion, accordion_item_with, text};
+
+        // Register row #2: the flush item, its title and body on the
+        // container's own inset.
+        vec![accordion(
+            "var-flush",
+            vec![accordion_item_with(
+                "var-flush-item",
+                "Flush section",
+                true,
+                vec![text(
+                    "var-flush-body",
+                    "Body text sits on the title's edge.",
+                )],
+            )],
+        )]
+    }
+
     /// Carbon's accordion skeleton (`_accordion.scss`): the item title is a
     /// `--skeleton__text` bar (16 high × 100 % of the title slot); the
     /// chevron arrow is NOT skeletonized — it stays a real icon at reduced

@@ -50,8 +50,8 @@ use std::sync::Arc;
 
 use egui::{Context, Id, LayerId, Order};
 use gorgon_petra::anim::{FrameDecision, TransitionRegistry, wants_frame};
+use gorgon_petra::component::advance_ambient;
 use gorgon_petra::component::registry::bound::ExpandedTree;
-use gorgon_petra::component::{advance_ambient_skeletons, advance_ambient_spinners};
 use gorgon_petra::focus::FocusTree;
 use gorgon_petra::frame::{
     FrameCounter, PetrifiedFrame, TransitionActivity, Viewport, petrify, petrify_with_memo,
@@ -4791,6 +4791,11 @@ impl<A: App> Host<A> {
         for gone in &self.contributions {
             if !kept.iter().any(|c| c.id == gone.id) {
                 self.ledger.retract(gone.id);
+                // FR-037: whatever the surface's fiber registered goes with
+                // the surface. Its owner is its mount key, the one string
+                // that already attributes the surface to the fiber.
+                self.images
+                    .release_owner(&crate::image::contribution_owner(gone.id));
             }
         }
         self.contributions = kept;
@@ -5241,15 +5246,14 @@ impl<A: App> Host<A> {
                         MountOutcome::Refused(reason.to_owned())
                     } else {
                         let mut node = prepared.drawn().clone();
-                        // Contributions are owned snapshots. Advance ambient
-                        // loading canvases to this pass's clock so a spinner
-                        // turns without Lua republishing every frame. The
-                        // skeleton's pulse is the same declared motion
-                        // (`specs/008-petra-carbon-variants/contracts/skeleton.md`);
-                        // under reduced motion it draws Carbon's own
-                        // `animation: none` rest state.
-                        advance_ambient_spinners(&mut node, self.pass_clock);
-                        advance_ambient_skeletons(
+                        // Contributions are owned snapshots. Advance every
+                        // ambient component (spinner, skeleton pulse,
+                        // indeterminate bar) to this pass's clock so it moves
+                        // without Lua republishing every frame. Under reduced
+                        // motion the skeleton draws Carbon's own
+                        // `animation: none` rest state
+                        // (`specs/008-petra-carbon-variants/contracts/skeleton.md`).
+                        advance_ambient(
                             &mut node,
                             self.pass_clock,
                             self.motion.scheduler().engine().policy().reduced_motion(),

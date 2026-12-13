@@ -261,6 +261,13 @@ pub(crate) const TEXT_FAINT: &str = "text.faint";
 pub(crate) const LAYER_SELECTED_INVERSE: &str = "layer-selected-inverse";
 /// See [`LAYER_SELECTED_INVERSE`].
 pub(crate) const TEXT_INVERSE: &str = "text-inverse";
+/// Carbon's `$background-inverse` and `$background-inverse-hover`: the
+/// inverted polarity's ground, as the high-contrast tag fills itself and the
+/// outline tag draws its edge (`_tag.scss`). Declared by `token::shipped`'s
+/// inverse family, beside [`LAYER_SELECTED_INVERSE`].
+pub(crate) const BACKGROUND_INVERSE: &str = "background-inverse";
+/// See [`BACKGROUND_INVERSE`].
+pub(crate) const BACKGROUND_INVERSE_HOVER: &str = "background-inverse-hover";
 /// The inverse family's icon ink: Carbon's `$icon-inverse`, the tone a
 /// non-text glyph takes **on** the inverse ground — the content switcher's
 /// selected tab, whose label goes [`TEXT_INVERSE`] (slice-b's content
@@ -468,6 +475,8 @@ pub(crate) const ALL: &[&str] = &[
     TEXT_FAINT,
     LAYER_SELECTED_INVERSE,
     TEXT_INVERSE,
+    BACKGROUND_INVERSE,
+    BACKGROUND_INVERSE_HOVER,
     ICON_INVERSE,
     ICON_PRIMARY,
     ICON_SECONDARY,

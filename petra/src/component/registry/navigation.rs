@@ -134,19 +134,23 @@ impl ParamShape for BreadcrumbWithSeparatorParams {
     const LUAU: &'static str = "{ key: string, sep: string, children: { ViewNode } }";
 }
 
-/// `breadcrumb_overflow(key, max_visible, crumbs)`. `max_visible` is `u32`
-/// on the wire; the constructor takes `usize`.
+/// `breadcrumb_overflow(key, max_visible, crumbs, open)`. `max_visible` is
+/// `u32` on the wire; the constructor takes `usize`. `open` is optional and
+/// shut by default, as Carbon's overflow menu is.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BreadcrumbOverflowParams {
     key: Key,
     max_visible: u32,
+    #[serde(default)]
+    open: bool,
     // See `UiShellHeaderParams`'s `nav`/`actions` for why.
     #[serde(default)]
     children: Vec<ViewNode>,
 }
 impl ParamShape for BreadcrumbOverflowParams {
-    const LUAU: &'static str = "{ key: string, max_visible: number, children: { ViewNode } }";
+    const LUAU: &'static str =
+        "{ key: string, max_visible: number, open: boolean?, children: { ViewNode } }";
 }
 
 /// `breadcrumb_item_icon(key, mark, label)`.
@@ -623,7 +627,7 @@ pub const ENTRIES: &[Entry] = &[
         |p| breadcrumb_with_separator(p.key, &p.sep, p.children)
     ),
     row!("breadcrumb_overflow", BreadcrumbOverflowParams, |p| {
-        breadcrumb_overflow(p.key, p.max_visible as usize, p.children)
+        breadcrumb_overflow(p.key, p.max_visible as usize, p.children, p.open)
     }),
     row!("breadcrumb_item", KeyLabel, |p| breadcrumb_item(
         p.key, p.label

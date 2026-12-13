@@ -40,6 +40,18 @@ impl Page for Checkbox {
         "Checkbox"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::checkbox_invalid;
+
+        // Register row #76.
+        vec![checkbox_invalid(
+            "var-invalid",
+            "Accept the terms",
+            false,
+            "Required to continue",
+        )]
+    }
+
     /// Carbon's checkbox skeleton (`_checkbox.scss`): the label text is a
     /// `--skeleton` bar at `$spacing-05` (16) high × 100 wide.
     fn skeleton(&self, now: f64) -> Option<ViewNode> {

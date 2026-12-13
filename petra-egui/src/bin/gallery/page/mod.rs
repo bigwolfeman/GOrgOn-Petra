@@ -143,6 +143,22 @@ pub trait Page {
         Vec::new()
     }
 
+    /// Built variant, modifier and state cells the body does not show
+    /// (spec 005 T112): read-only and invalid states of the form family, a
+    /// second form the body has no room for, and the exact constructor a
+    /// `VARIANTS.md` row names as its evidence where the body reaches the
+    /// same picture through a sibling. One cell is one coverage unit.
+    ///
+    /// The chrome renders the cells as this page's own Variants section,
+    /// the first section after the body, and `lua_parity` seeds its
+    /// `state.variants` from the same call. `cargo xtask gates
+    /// carbon-variants` checks that every covered row with a constructor in
+    /// its evidence is exhibited somewhere in the gallery. The default is
+    /// empty.
+    fn variants(&self) -> Vec<ViewNode> {
+        Vec::new()
+    }
+
     /// The warning cell(s) for this component's documented warning
     /// state(s) (spec 008 US4, FR-019): the component's own
     /// `*_warning` constructor, one cell per form-family component whose
@@ -322,7 +338,7 @@ pub fn all() -> Vec<Box<dyn Page>> {
         Box::new(number_input::NumberInput::default()),
         Box::new(pagination::Pagination::default()),
         Box::new(popover::Popover::default()),
-        Box::new(progress_bar::ProgressBar),
+        Box::new(progress_bar::ProgressBar::default()),
         Box::new(progress_indicator::ProgressIndicator),
         Box::new(radio_button::RadioButton::default()),
         Box::new(search::Search::default()),

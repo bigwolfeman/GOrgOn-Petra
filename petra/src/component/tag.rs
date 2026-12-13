@@ -11,12 +11,25 @@
 //! Four Carbon forms. [`tag_operational`] is the fourth: a button pill
 //! with a disclosure chevron and a worded name. It does not open a
 //! popover. Nested anchored placement is spec 005, and this row is the
-//! control that would open one. Colour variants (`$tag-background-red` …) and
-//! the eight-hue badge set are **skipped**: those names are not in
-//! [`super::tokens`], and inventing hues here would put a colour decision
-//! in a component. High-contrast / outline on the *selectable* form uses
-//! [`BORDER_STRONG`]. The badge constructors do not draw an outline as a
-//! four-sided border.
+//! control that would open one. High-contrast / outline on the *selectable*
+//! form uses [`BORDER_STRONG`]. The badge constructors do not draw an outline
+//! as a four-sided border.
+//!
+//! # Colour
+//!
+//! [`tag_colored`] is every coloured cell: Carbon's ten hues and its two
+//! skins ([`TagColor`]) on the read-only, dismissible and operational forms
+//! ([`TagForm`]) at all three sizes ([`TagSize`]). The hues are Carbon's own
+//! component tokens, declared in the token layer
+//! ([`crate::token::TagHue`]), so no colour decision is made here. Selectable
+//! tags take no colour, as in Carbon.
+//!
+//! The label is the meaning. Ten hues at one palette step are not ten colours
+//! to a red-green colour-blind reader (`token::tag`'s
+//! `tag_hues_collapse_for_a_dichromat_so_the_label_carries_it`), and Carbon's
+//! tags carry their meaning in their text for the same reason. So
+//! [`tag_colored`] refuses a blank label, and the label ink clears 4.5:1 on
+//! every fill it sits on.
 //!
 //! Sizes MEASURED `_tag.scss`: sm 18, md 24 (default), lg 32. Carbon's own
 //! radius is a fixed 16px at every size (not a percentage, `_tag.scss`),
@@ -53,11 +66,14 @@ use super::icon::{IconMark, IconTone, icon_toned};
 use super::stack;
 use super::text::text;
 use super::tokens::{
-    BORDER_STRONG, LAYER_ACTIVE, LAYER_HOVER, LAYER_SELECTED, LAYER_SELECTED_HOVER, SPACING_02,
-    SPACING_03, SPACING_04, SURFACE_RAISED, TEXT_PRIMARY, TYPOGRAPHY_LABEL, t,
+    BACKGROUND_INVERSE, BACKGROUND_INVERSE_HOVER, BORDER_STRONG, ICON_PRIMARY, LAYER_ACTIVE,
+    LAYER_HOVER, LAYER_SELECTED, LAYER_SELECTED_HOVER, SPACING_02, SPACING_03, SPACING_04,
+    SURFACE_BASE, SURFACE_RAISED, TEXT_INVERSE, TEXT_PRIMARY, TYPOGRAPHY_LABEL, t,
 };
+use std::sync::Arc;
+
 use crate::geom::{Align, Axis};
-use crate::token::{CornerRole, StatusToken, corner_for};
+use crate::token::{CornerRole, StatusToken, TagHue, corner_for};
 use crate::tree::{
     AxisConstraint, Behaviour, Constraints, InsetRefs, Intent, Interaction, Key, NodeKind, Phase,
     Role, TextWrap, ViewNode,
@@ -123,14 +139,17 @@ pub fn tag_count(key: impl Into<Key>, count: usize) -> ViewNode {
 /// No `border`: slice-e's anatomy line names dismissible tags explicitly
 /// among the variants that do *not* draw one — see [`shell`]'s own doc.
 pub fn dismissible_tag(key: impl Into<Key>, label: impl Into<String>) -> ViewNode {
-    let label = label.into();
+    dismissible_sized(key, label.into(), TagSize::Md)
+}
+
+fn dismissible_sized(key: impl Into<Key>, label: String, size: TagSize) -> ViewNode {
     let accessible = format!("Dismiss {label}");
     let title = title_text("label", label);
     let dismiss = icon_toned("dismiss", IconMark::Close, IconTone::Primary);
     shell(
         key,
-        HEIGHT_MD,
-        SPACING_03,
+        size.height(),
+        size.inline_pad(),
         vec![title, dismiss],
         true,
         false,
@@ -196,19 +215,249 @@ pub fn selectable_tag(key: impl Into<Key>, label: impl Into<String>, selected: b
 /// the same border selectable tags draw. This constructor does not mount
 /// the disclosed tags. The caller does, when expanded content exists.
 pub fn tag_operational(key: impl Into<Key>, label: impl Into<String>) -> ViewNode {
-    let label = label.into();
+    operational_sized(key, label.into(), TagSize::Md)
+}
+
+fn operational_sized(key: impl Into<Key>, label: String, size: TagSize) -> ViewNode {
     let accessible = format!("Show more {label}");
     let title = title_text("label", label);
     let caret = icon_toned("caret", IconMark::ChevronDown, IconTone::Primary);
-    let mut node = shell(key, HEIGHT_MD, SPACING_03, vec![title, caret], true, true)
-        .interactive(Role::Button, accessible, INTERACTIVE)
-        .with_behaviour(Behaviour {
-            intent: Intent::Toggle,
-            phase: Phase::OnRelease,
-        })
-        .owning_its_text();
+    let mut node = shell(
+        key,
+        size.height(),
+        size.inline_pad(),
+        vec![title, caret],
+        true,
+        true,
+    )
+    .interactive(Role::Button, accessible, INTERACTIVE)
+    .with_behaviour(Behaviour {
+        intent: Intent::Toggle,
+        phase: Phase::OnRelease,
+    })
+    .owning_its_text();
     node.semantics.expanded = Some(false);
     node
+}
+
+/// A tag's colour: one of Carbon's ten hues, or one of its two skins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TagColor {
+    /// `red`.
+    Red,
+    /// `magenta`.
+    Magenta,
+    /// `purple`.
+    Purple,
+    /// `blue`.
+    Blue,
+    /// `cyan`.
+    Cyan,
+    /// `teal`.
+    Teal,
+    /// `green`.
+    Green,
+    /// `gray`.
+    Gray,
+    /// `cool-gray`.
+    CoolGray,
+    /// `warm-gray`.
+    WarmGray,
+    /// `high-contrast`: the inverse ground (`$background-inverse`) under the
+    /// inverse ink. Carbon does not apply it to an operational tag, which
+    /// keeps its gray.
+    HighContrast,
+    /// `outline`: the page ground, primary ink, and a one-unit
+    /// `$background-inverse` edge. Carbon does not apply it to an
+    /// operational tag, which keeps its gray.
+    Outline,
+}
+
+impl TagColor {
+    /// Every colour, hues first in `_tag.scss` order, then the two skins.
+    pub const ALL: [TagColor; 12] = [
+        TagColor::Red,
+        TagColor::Magenta,
+        TagColor::Purple,
+        TagColor::Blue,
+        TagColor::Cyan,
+        TagColor::Teal,
+        TagColor::Green,
+        TagColor::Gray,
+        TagColor::CoolGray,
+        TagColor::WarmGray,
+        TagColor::HighContrast,
+        TagColor::Outline,
+    ];
+
+    /// The token-layer hue, or `None` for a skin.
+    #[must_use]
+    pub const fn hue(self) -> Option<TagHue> {
+        match self {
+            TagColor::Red => Some(TagHue::Red),
+            TagColor::Magenta => Some(TagHue::Magenta),
+            TagColor::Purple => Some(TagHue::Purple),
+            TagColor::Blue => Some(TagHue::Blue),
+            TagColor::Cyan => Some(TagHue::Cyan),
+            TagColor::Teal => Some(TagHue::Teal),
+            TagColor::Green => Some(TagHue::Green),
+            TagColor::Gray => Some(TagHue::Gray),
+            TagColor::CoolGray => Some(TagHue::CoolGray),
+            TagColor::WarmGray => Some(TagHue::WarmGray),
+            TagColor::HighContrast | TagColor::Outline => None,
+        }
+    }
+}
+
+/// A tag's height step. Carbon: sm 18, md 24 (default), lg 32.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TagSize {
+    /// 18.
+    Sm,
+    /// 24, the default.
+    #[default]
+    Md,
+    /// 32.
+    Lg,
+}
+
+impl TagSize {
+    const fn height(self) -> f32 {
+        match self {
+            TagSize::Sm => HEIGHT_SM,
+            TagSize::Md => HEIGHT_MD,
+            TagSize::Lg => HEIGHT_LG,
+        }
+    }
+
+    /// `padding-inline`: `$spacing-03` at sm and md, `$spacing-04` at lg.
+    const fn inline_pad(self) -> &'static str {
+        match self {
+            TagSize::Sm | TagSize::Md => SPACING_03,
+            TagSize::Lg => SPACING_04,
+        }
+    }
+}
+
+/// Which of Carbon's coloured forms a [`tag_colored`] is. Selectable is not
+/// here: Carbon gives a selectable tag no colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TagForm {
+    /// [`tag`]: not interactive.
+    #[default]
+    ReadOnly,
+    /// [`dismissible_tag`]: the whole pill is "Dismiss {label}".
+    Dismissible,
+    /// [`tag_operational`]: discloses more tags.
+    Operational,
+}
+
+/// A coloured tag: `form` at `size`, painted `color`.
+///
+/// Carbon's `tag-theme` mixin, applied to Petra's pill: the hue's background
+/// under its ink (label and glyph alike), its hover fill on the two
+/// interactive forms, and its border on the operational form. A disabled
+/// coloured tag falls back to Carbon's `$layer` and the faint ink, so a
+/// disabled tag cannot be read as a live one by its hue.
+///
+/// # Panics
+/// When `label` is blank. A tag's meaning is its words; a coloured pill with
+/// none would be colour as the only channel (see the module doc). A plugin
+/// reaching this through the registry gets a parameter error instead.
+pub fn tag_colored(
+    key: impl Into<Key>,
+    label: impl Into<String>,
+    color: TagColor,
+    size: TagSize,
+    form: TagForm,
+) -> ViewNode {
+    let label = label.into();
+    assert!(
+        !label.trim().is_empty(),
+        "a coloured tag needs a label: its words are the meaning, the hue is not"
+    );
+    let node = match form {
+        TagForm::ReadOnly => read_only_tag(key, label, size.height(), size.inline_pad()),
+        TagForm::Dismissible => dismissible_sized(key, label, size),
+        TagForm::Operational => operational_sized(key, label, size),
+    };
+    paint_tag(node, color, form)
+}
+
+/// The tokens one coloured tag binds: fill, ink, hover fill, edge.
+struct TagPaint {
+    background: &'static str,
+    ink: &'static str,
+    hover: &'static str,
+    border: Option<&'static str>,
+}
+
+fn tag_paint(color: TagColor, form: TagForm) -> TagPaint {
+    // `_tag.scss`: `.cds--tag--high-contrast:not(.cds--tag--operational)` and
+    // `.cds--tag--outline:not(.cds--tag--operational)`. An operational tag in
+    // a skin keeps the base `.cds--tag--operational` rule, which is gray.
+    let color = match (color.hue(), form) {
+        (None, TagForm::Operational) => TagColor::Gray,
+        _ => color,
+    };
+    match (color.hue(), color) {
+        (Some(hue), _) => TagPaint {
+            background: hue.background(),
+            ink: hue.ink(),
+            hover: hue.hover(),
+            border: (form == TagForm::Operational).then_some(hue.border()),
+        },
+        (None, TagColor::HighContrast) => TagPaint {
+            background: BACKGROUND_INVERSE,
+            ink: TEXT_INVERSE,
+            hover: BACKGROUND_INVERSE_HOVER,
+            border: None,
+        },
+        (None, _) => TagPaint {
+            background: SURFACE_BASE,
+            ink: TEXT_PRIMARY,
+            hover: LAYER_HOVER,
+            border: Some(BACKGROUND_INVERSE),
+        },
+    }
+}
+
+fn paint_tag(mut node: ViewNode, color: TagColor, form: TagForm) -> ViewNode {
+    let paint = tag_paint(color, form);
+    let tokens = &mut node.props.tokens;
+    tokens.insert("background".into(), t(paint.background));
+    // Carbon's disabled tag is `tag-theme($layer, $text-disabled)`: the hue
+    // goes, so a disabled tag cannot pass for a live one by its colour.
+    tokens.insert("background@disabled".into(), t(SURFACE_RAISED));
+    if form != TagForm::ReadOnly {
+        tokens.insert("background@hover".into(), t(paint.hover));
+    }
+    match paint.border {
+        Some(border) => {
+            tokens.insert("border".into(), t(border));
+        }
+        None => {
+            tokens.remove("border");
+        }
+    }
+    node.children = node
+        .children
+        .into_iter()
+        .map(|child| Arc::new(ink_part(Arc::unwrap_or_clone(child), paint.ink)))
+        .collect();
+    node
+}
+
+/// Re-ink one part of a coloured tag: the title's foreground, or a glyph's
+/// resting ink. Each part's own `@disabled` binding is left in place, so a
+/// disabled tag still draws its faint ink.
+fn ink_part(mut part: ViewNode, ink: &'static str) -> ViewNode {
+    if part.kind == NodeKind::Text {
+        part.props.tokens.insert("foreground".into(), t(ink));
+    } else if part.props.tokens.contains_key(ICON_PRIMARY) {
+        part.props.tokens.insert(ICON_PRIMARY.into(), t(ink));
+    }
+    part
 }
 
 /// Read-only tag with a leading avatar child.
@@ -350,14 +599,17 @@ fn shell(
 #[cfg(test)]
 mod tests {
     use super::{
-        HEIGHT_LG, HEIGHT_MD, HEIGHT_SM, IconMark, IconTone, MAX_INLINE, MIN_INLINE,
-        dismissible_tag, icon_toned, selectable_tag, tag, tag_lg, tag_sm, tag_status,
-        tag_with_avatar, text,
+        HEIGHT_LG, HEIGHT_MD, HEIGHT_SM, IconMark, IconTone, MAX_INLINE, MIN_INLINE, TagColor,
+        TagForm, TagSize, dismissible_tag, icon_toned, selectable_tag, tag, tag_colored, tag_lg,
+        tag_sm, tag_status, tag_with_avatar, text,
     };
     use crate::component::tests::{assert_fits_parent, petrify_lone};
     use crate::component::tokens::{
-        BORDER_STRONG, LAYER_HOVER, LAYER_SELECTED, SILHOUETTE_TRIANGLE, SURFACE_RAISED,
+        BORDER_STRONG, ICON_PRIMARY, LAYER_HOVER, LAYER_SELECTED, SILHOUETTE_TRIANGLE,
+        SURFACE_RAISED,
     };
+    use crate::token::ThemeId;
+    use crate::token::shipped::shipped;
 
     use crate::testing::inks;
     use crate::token::{
@@ -645,20 +897,25 @@ mod tests {
     /// it does not overflow, not a substitute for reading the code.
     #[test]
     fn frame_geometry_has_no_degenerate_or_overflowing_placements() {
-        let cases: Vec<(&str, ViewNode)> = vec![
-            ("read-only", tag("env", "prod")),
-            ("sm", tag_sm("env", "prod")),
-            ("lg", tag_lg("env", "prod")),
-            ("dismissible", dismissible_tag("env", "prod")),
-            ("selectable-on", selectable_tag("env", "prod", true)),
-            ("selectable-off", selectable_tag("env", "prod", false)),
+        let mut cases: Vec<(String, ViewNode)> = vec![
+            ("read-only".into(), tag("env", "prod")),
+            ("sm".into(), tag_sm("env", "prod")),
+            ("lg".into(), tag_lg("env", "prod")),
+            ("dismissible".into(), dismissible_tag("env", "prod")),
+            ("selectable-on".into(), selectable_tag("env", "prod", true)),
             (
-                "with-avatar",
+                "selectable-off".into(),
+                selectable_tag("env", "prod", false),
+            ),
+            (
+                "with-avatar".into(),
                 tag_with_avatar("env", "Ada", text("avatar", "A")),
             ),
-            ("status", tag_status("env", &ok_status())),
+            ("status".into(), tag_status("env", &ok_status())),
         ];
+        cases.extend(every_colored_tag());
         for (label, node) in cases {
+            let label = label.as_str();
             let frame = petrify_lone(node);
             assert!(!frame.placements.is_empty(), "{label}: nothing placed");
             for p in &frame.placements {
@@ -716,6 +973,180 @@ mod tests {
 
     /// Check E: the title text (and the dismiss word) against the pill's
     /// own resting fill, in both themes.
+    /// Every coloured cell: twelve colours, three forms, three sizes.
+    fn every_colored_tag() -> Vec<(String, ViewNode)> {
+        let mut out = Vec::new();
+        for color in TagColor::ALL {
+            for form in [
+                TagForm::ReadOnly,
+                TagForm::Dismissible,
+                TagForm::Operational,
+            ] {
+                for size in [TagSize::Sm, TagSize::Md, TagSize::Lg] {
+                    out.push((
+                        format!("{color:?} {form:?} {size:?}"),
+                        tag_colored("t", "Owner", color, size, form),
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// The ink one part of a tag is drawn in: a title's foreground, or the
+    /// name a glyph's `icon-primary` slot is bound to.
+    fn part_ink(part: &ViewNode) -> &str {
+        token(part, "foreground")
+            .or_else(|| token(part, ICON_PRIMARY))
+            .unwrap_or_else(|| panic!("{} binds no ink", part.key.as_str()))
+    }
+
+    /// The label carries the meaning, so it is legible on every fill a
+    /// coloured tag can show: rest, and hover on the interactive forms, in
+    /// every shipped theme. The glyph shares the label's ink.
+    #[test]
+    fn a_colored_tags_label_and_glyph_clear_aa_on_every_fill_in_every_theme() {
+        for id in ThemeId::ALL {
+            let theme = shipped(id);
+            for (cell, node) in every_colored_tag() {
+                let mut fills = vec![token(&node, "background").expect("a fill")];
+                fills.extend(token(&node, "background@hover"));
+                for part in &node.children {
+                    let ink = color(&theme, part_ink(part));
+                    for fill in &fills {
+                        let ratio = ink.contrast_ratio(color(&theme, fill));
+                        assert!(
+                            ratio >= 4.5,
+                            "{} {cell}: {} on {fill} is {ratio:.2}:1",
+                            id.as_str(),
+                            part.key.as_str()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_hue_binds_carbons_tag_tokens_and_keeps_its_form() {
+        let red = |form| tag_colored("t", "Owner", TagColor::Red, TagSize::Md, form);
+        let read_only = red(TagForm::ReadOnly);
+        assert_eq!(token(&read_only, "background"), Some("tag-background-red"));
+        assert_eq!(
+            token(&read_only, "background@hover"),
+            None,
+            "not interactive"
+        );
+        assert_eq!(token(&read_only, "border"), None);
+        assert_eq!(part_ink(child(&read_only, "label")), "tag-color-red");
+        assert!(!read_only.is_interactive());
+
+        let dismissible = red(TagForm::Dismissible);
+        assert_eq!(
+            token(&dismissible, "background@hover"),
+            Some("tag-hover-red")
+        );
+        assert_eq!(token(&dismissible, "border"), None);
+        assert_eq!(part_ink(child(&dismissible, "dismiss")), "tag-color-red");
+        assert_eq!(
+            dismissible.semantics.label.as_deref(),
+            Some("Dismiss Owner")
+        );
+
+        let operational = red(TagForm::Operational);
+        assert_eq!(token(&operational, "border"), Some("tag-border-red"));
+        assert_eq!(part_ink(child(&operational, "caret")), "tag-color-red");
+        assert_eq!(operational.semantics.expanded, Some(false));
+    }
+
+    /// `_tag.scss` applies the two skins only `:not(.cds--tag--operational)`.
+    #[test]
+    fn the_skins_paint_inverse_and_outline_and_an_operational_skin_stays_gray() {
+        let skin = |color, form| tag_colored("t", "Owner", color, TagSize::Md, form);
+        let high = skin(TagColor::HighContrast, TagForm::Dismissible);
+        assert_eq!(token(&high, "background"), Some("background-inverse"));
+        assert_eq!(
+            token(&high, "background@hover"),
+            Some("background-inverse-hover")
+        );
+        assert_eq!(part_ink(child(&high, "label")), "text-inverse");
+
+        let outline = skin(TagColor::Outline, TagForm::ReadOnly);
+        assert_eq!(token(&outline, "background"), Some("surface.base"));
+        assert_eq!(token(&outline, "border"), Some("background-inverse"));
+        assert_eq!(part_ink(child(&outline, "label")), "text.primary");
+
+        for color in [TagColor::HighContrast, TagColor::Outline] {
+            let operational = skin(color, TagForm::Operational);
+            assert_eq!(
+                token(&operational, "background"),
+                Some("tag-background-gray"),
+                "{color:?}"
+            );
+            assert_eq!(token(&operational, "border"), Some("tag-border-gray"));
+        }
+    }
+
+    #[test]
+    fn a_colored_tag_takes_carbons_three_heights() {
+        for (size, height) in [
+            (TagSize::Sm, HEIGHT_SM),
+            (TagSize::Md, HEIGHT_MD),
+            (TagSize::Lg, HEIGHT_LG),
+        ] {
+            let node = tag_colored("t", "Owner", TagColor::Teal, size, TagForm::Dismissible);
+            assert_eq!(node.constraints.vertical.min, Some(height));
+            assert_eq!(node.constraints.vertical.max, Some(height));
+        }
+    }
+
+    /// A disabled coloured tag drops its hue and draws the faint ink, so it
+    /// is not read as a live tag of that colour.
+    #[test]
+    fn a_disabled_colored_tag_drops_its_hue() {
+        let node = tag_colored(
+            "t",
+            "Owner",
+            TagColor::Blue,
+            TagSize::Md,
+            TagForm::Dismissible,
+        );
+        assert_eq!(token(&node, "background@disabled"), Some(SURFACE_RAISED));
+        assert_eq!(
+            token(child(&node, "label"), "foreground@disabled"),
+            Some("text.faint")
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "a coloured tag needs a label")]
+    fn a_colored_tag_without_words_is_refused() {
+        let _ = tag_colored("t", "  ", TagColor::Green, TagSize::Md, TagForm::ReadOnly);
+    }
+
+    #[test]
+    fn the_registry_refuses_a_blank_label_with_a_parameter_error() {
+        let blank = serde_json::json!({ "key": "t", "label": "", "color": "green" });
+        let err = crate::component::registry::build("tag_colored", &blank)
+            .expect_err("a blank coloured tag is refused");
+        assert!(format!("{err:?}").contains("non-blank label"), "{err:?}");
+        let full = serde_json::json!({
+            "key": "t", "label": "Owner", "color": "cool-gray",
+            "size": "lg", "form": "operational",
+        });
+        let built = crate::component::registry::build("tag_colored", &full).expect("builds");
+        assert_eq!(
+            built,
+            tag_colored(
+                "t",
+                "Owner",
+                TagColor::CoolGray,
+                TagSize::Lg,
+                TagForm::Operational
+            )
+        );
+    }
+
     #[test]
     fn title_clears_aa_contrast_against_its_own_pill_fill() {
         const MIN_TEXT_CONTRAST: f32 = 4.5;

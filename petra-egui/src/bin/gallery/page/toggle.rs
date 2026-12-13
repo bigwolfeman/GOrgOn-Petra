@@ -36,6 +36,13 @@ impl Page for Toggle {
         "Toggle"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::toggle_readonly;
+
+        // Register row #548.
+        vec![toggle_readonly("var-readonly", "Auto-save", true)]
+    }
+
     /// Carbon's toggle skeleton (`_toggle.scss`): the knob, 18×18 circular,
     /// beside the 24×8 rectangle the switch stands in for.
     fn skeleton(&self, now: f64) -> Option<ViewNode> {

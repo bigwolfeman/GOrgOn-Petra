@@ -117,6 +117,16 @@ impl Page for Slider {
         "Slider"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{slider_invalid, slider_readonly};
+
+        // Register rows #443 and #446.
+        vec![
+            slider_invalid("var-invalid", "Volume", 0.9, "Above the safe limit"),
+            slider_readonly("var-readonly", "Volume", 0.4),
+        ]
+    }
+
     /// The warning cell (spec 008 US4, FR-019): the slider's own
     /// `slider_warning`, one cell — the state the slice documents. The
     /// hue lands on the value input, never the rail.

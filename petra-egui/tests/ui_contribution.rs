@@ -879,6 +879,73 @@ fn clearing_the_set_restores_the_untouched_tree() {
     assert!(host.mounts().is_empty());
 }
 
+/// FR-037: an asset is owned by the fiber whose surface supplied it, and the
+/// fiber's unload releases it.
+///
+/// The unload path is retraction (§7): the publisher stops listing the
+/// contribution. Two contributions each own a `badge.png`, and the host owns
+/// one too. Retracting contribution 7 releases exactly 7's picture; 8's and
+/// the host's stay. Retracting the rest releases 8's. The vacuity guard is
+/// the first assertion: both fibers hold an asset before anything unloads.
+#[test]
+fn a_retracted_contribution_releases_the_assets_its_fiber_owned() {
+    use gorgon_petra::draw::AssetRef;
+    use gorgon_petra_egui::image::{ImagePixels, contribution_owner};
+
+    let (ctx, mut host) = host(Shell::default());
+    let pixel = || ImagePixels::try_new(1, 1, vec![0, 0, 0, 255]).expect("one pixel");
+    let seven = contribution_owner(ContributionId::new(7));
+    let eight = contribution_owner(ContributionId::new(8));
+    host.set_contributions(vec![
+        names(7, "tag", r#"{ "key": "a", "label": "a" }"#),
+        names(8, "tag", r#"{ "key": "b", "label": "b" }"#),
+    ]);
+    for owner in [&seven, &eight] {
+        host.images_mut()
+            .register_asset(AssetRef::new(owner.as_str(), "badge.png"), pixel())
+            .expect("registered");
+    }
+    host.images_mut()
+        .register("badge.png", pixel())
+        .expect("registered");
+    pass(&ctx, &mut host);
+    assert_eq!(
+        (
+            host.images_mut().owned_by(&seven),
+            host.images_mut().owned_by(&eight)
+        ),
+        (1, 1),
+        "vacuity guard: each fiber holds its asset before anything unloads"
+    );
+
+    host.set_contributions(vec![names(8, "tag", r#"{ "key": "b", "label": "b" }"#)]);
+    pass(&ctx, &mut host);
+    assert_eq!(
+        host.images_mut().owned_by(&seven),
+        0,
+        "7 unloaded, its asset stayed"
+    );
+    assert_eq!(
+        host.images_mut().owned_by(&eight),
+        1,
+        "8 is live, its asset went"
+    );
+    assert_eq!(
+        host.images_mut().size("badge.png"),
+        Some((1, 1)),
+        "the host's went"
+    );
+
+    host.set_contributions(Vec::new());
+    pass(&ctx, &mut host);
+    assert_eq!(host.images_mut().owned_by(&eight), 0);
+    assert_eq!(
+        host.images_mut().sources().collect::<Vec<_>>(),
+        vec!["badge.png"],
+        "only the host's own picture outlives every surface"
+    );
+}
+
 /// A surface mounted while the focus caret is mid-hop reaches the screen on
 /// the very next frame.
 ///

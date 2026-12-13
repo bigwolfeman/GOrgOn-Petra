@@ -1,6 +1,7 @@
 //! Composition helpers the component library is built from.
 //!
-//! These are not C13 components. They are the stacks, swatches, pads, pins,
+//! These are not library components (no inventory row names them). They are
+//! the stacks, swatches, pads, pins,
 //! carets, description lines, and list-panel anatomy every documented
 //! component composes. They are public under this named module so an
 //! out-of-crate author uses the same helpers rather than forking them

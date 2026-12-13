@@ -24,6 +24,7 @@ pub mod snapshot;
 pub mod state;
 pub mod status;
 pub mod syntax;
+pub mod tag;
 pub mod theme;
 pub mod value;
 pub mod vocabulary;
@@ -45,6 +46,7 @@ pub use state::{
 };
 pub use status::{StatusShape, StatusToken, StatusTokenError};
 pub use syntax::{SYNTAX_CLASSES, syntax_token};
+pub use tag::{TagHue, tag_tones};
 pub use theme::{Theme, ThemeError, ThemeId, ThemeMismatch, ThemeUnusable};
 pub use value::{
     BorderStyle, ColorValue, MotionEasing, MotionValue, ShapeValue, Silhouette, SpringValue,

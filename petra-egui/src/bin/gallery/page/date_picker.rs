@@ -198,6 +198,13 @@ impl Page for DatePicker {
         "Date picker"
     }
 
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::date_picker_readonly;
+
+        // Register row #168.
+        vec![date_picker_readonly("var-readonly", "Date", "2026-08-30")]
+    }
+
     /// The warning cell (spec 008 US4, FR-019): the picker's own
     /// `date_picker_warning`, one cell — the state the slice documents.
     fn warning(&self) -> Vec<ViewNode> {

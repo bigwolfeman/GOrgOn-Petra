@@ -7,7 +7,7 @@ use gorgon_petra::input::InputEvent;
 use gorgon_petra::tree::ViewNode;
 
 use super::Page;
-use super::common::{body, path_has, row, sp, wrapped};
+use super::common::{body, dismissed_under, path_has, row, sp, wrapped};
 
 /// The path this page walks. One segment per level, deepest last.
 const PATH: [&str; 4] = ["Workspace", "Fibers", "Rebuild", "Log"];
@@ -15,6 +15,10 @@ const PATH: [&str; 4] = ["Workspace", "Fibers", "Rebuild", "Log"];
 /// The key of the crumb at `level`. Stable across rebuilds, because the
 /// chrome routes a press by the id the previous frame placed.
 const KEYS: [&str; 4] = ["bc-0", "bc-1", "bc-2", "bc-3"];
+
+/// The Variants cell's collapsed trail. A press on its ellipsis opens the
+/// hidden crumbs; a press on one of them, or anywhere else, shuts it.
+const OVERFLOW: &str = "var-overflow";
 
 /// The page's own control, not part of the component: it walks *down*, so
 /// the trail this page demonstrates can be walked back up again.
@@ -29,12 +33,16 @@ const DEEPER: &str = "bc-deeper";
 /// cannot move cannot show what a trail is for, so the depth is state.
 pub struct Breadcrumb {
     here: usize,
+    /// Whether the Variants cell's overflow menu is showing. Shut at rest,
+    /// as Carbon's is, so the menu does not cover the section below.
+    overflow_open: bool,
 }
 
 impl Default for Breadcrumb {
     fn default() -> Self {
         Self {
             here: PATH.len() - 1,
+            overflow_open: false,
         }
     }
 }
@@ -42,6 +50,27 @@ impl Default for Breadcrumb {
 impl Page for Breadcrumb {
     fn row(&self) -> &'static str {
         "Breadcrumb"
+    }
+
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{
+            breadcrumb_item, breadcrumb_item_current, breadcrumb_overflow,
+        };
+
+        // Register row #33: five crumbs, two shown, the rest behind the
+        // overflow menu.
+        vec![breadcrumb_overflow(
+            OVERFLOW,
+            2,
+            vec![
+                breadcrumb_item("var-c0", "Home"),
+                breadcrumb_item("var-c1", "Fibers"),
+                breadcrumb_item("var-c2", "root"),
+                breadcrumb_item("var-c3", "supervisor"),
+                breadcrumb_item_current("var-c4", "worker-7"),
+            ],
+            self.overflow_open,
+        )]
     }
 
     /// Carbon's breadcrumb skeleton (`_breadcrumb.scss`): one `--skeleton`
@@ -124,6 +153,17 @@ impl Page for Breadcrumb {
     }
 
     fn handle(&mut self, _event: &InputEvent, node: &str) -> bool {
+        if path_has(node, OVERFLOW) {
+            if path_has(node, "trigger") {
+                self.overflow_open = !self.overflow_open;
+                return true;
+            }
+            if path_has(node, "hidden") {
+                self.overflow_open = false;
+                return true;
+            }
+            return false;
+        }
         if path_has(node, DEEPER) {
             if self.here + 1 < PATH.len() {
                 self.here += 1;
@@ -140,6 +180,12 @@ impl Page for Breadcrumb {
             }
         }
         false
+    }
+
+    fn dismissed(&mut self, ids: &[String]) {
+        if dismissed_under(ids, OVERFLOW, "hidden") {
+            self.overflow_open = false;
+        }
     }
 }
 
@@ -172,6 +218,32 @@ mod tests {
             .find(|key| find(&tree, key).is_some_and(|node: &ViewNode| node.semantics.selected))
             .map(|key| (*key).to_owned());
         (placed, current)
+    }
+
+    /// The Variants cell's overflow menu is shut at rest, so it covers
+    /// nothing below it; its ellipsis opens it, and a hidden crumb, or a
+    /// dismissal of the menu, shuts it again.
+    #[test]
+    fn the_overflow_cell_rests_shut_and_its_ellipsis_opens_it() {
+        let mut page = Breadcrumb::default();
+        let menu = |page: &Breadcrumb| {
+            let cell = page.variants().remove(0);
+            find(&cell, "hidden").is_some()
+        };
+        assert!(!menu(&page), "the overflow menu must rest shut");
+        let trigger = "/page/body/variants/variants-body/var-overflow/overflow/trigger";
+        assert!(page.handle(&press(), trigger));
+        assert!(menu(&page), "the ellipsis did not open the menu");
+        assert!(page.handle(
+            &press(),
+            "/page/body/variants/variants-body/var-overflow/overflow/hidden/var-c1"
+        ));
+        assert!(!menu(&page), "a hidden crumb did not shut the menu");
+        assert!(page.handle(&press(), trigger));
+        page.dismissed(&[
+            "/page/body/variants/variants-body/var-overflow/overflow/hidden".to_owned(),
+        ]);
+        assert!(!menu(&page), "a dismissal did not shut the menu");
     }
 
     /// A press on a leading crumb walks up: the trail loses every level

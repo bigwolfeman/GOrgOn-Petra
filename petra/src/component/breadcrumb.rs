@@ -129,15 +129,21 @@ pub fn breadcrumb_with_separator(
 ///
 /// Collapse is derived in view from `max_visible`, not fiber State. The
 /// first crumb stays, the last crumb stays (the current page), and the
-/// overflow ellipsis is a menu of the hidden labels. The operator cannot
+/// overflow ellipsis opens a menu of the hidden labels. The operator cannot
 /// expand those crumbs back into the trail. `max_visible` below 2 is
 /// treated as 2, because first and last always remain.
+///
+/// `open` says whether that menu is showing, as `overflow_menu`'s does:
+/// Carbon's overflow menu is shut until the ellipsis is pressed, and the
+/// caller holds the flag the ellipsis's toggle flips. Shut, the hidden
+/// crumbs are not in the tree, and the ellipsis says `expanded: false`.
 pub fn breadcrumb_overflow(
     key: impl Into<Key>,
     max_visible: usize,
     crumbs: Vec<ViewNode>,
+    open: bool,
 ) -> ViewNode {
-    breadcrumb_with_separator(key, DEFAULT_SEPARATOR, collapse(max_visible, crumbs))
+    breadcrumb_with_separator(key, DEFAULT_SEPARATOR, collapse(max_visible, crumbs, open))
 }
 
 /// One breadcrumb link: a level above the current page, which you can go
@@ -213,7 +219,7 @@ pub fn breadcrumb_item_icon(
 }
 
 /// First and last always remain, so a budget below 2 is 2.
-fn collapse(max_visible: usize, mut crumbs: Vec<ViewNode>) -> Vec<ViewNode> {
+fn collapse(max_visible: usize, mut crumbs: Vec<ViewNode>, open: bool) -> Vec<ViewNode> {
     let cap = max_visible.max(2);
     if crumbs.len() <= cap {
         return crumbs;
@@ -225,26 +231,31 @@ fn collapse(max_visible: usize, mut crumbs: Vec<ViewNode>) -> Vec<ViewNode> {
     let hidden: Vec<ViewNode> = crumbs.drain(..hidden_count).collect();
     let mut out = Vec::with_capacity(3 + crumbs.len());
     out.push(first);
-    out.push(overflow_ellipsis(hidden));
+    out.push(overflow_ellipsis(hidden, open));
     out.append(&mut crumbs);
     out.push(last);
     out
 }
 
-/// Ellipsis trigger plus a [`menu`] of the hidden crumbs.
+/// Ellipsis trigger plus, when `open`, a [`menu`] of the hidden crumbs.
 ///
-/// The menu is in the tree whenever crumbs overflow, so those destinations
-/// stay reachable without an `open` flag on the fiber. Which crumbs sit
-/// in it is still derived from `max_visible`.
-fn overflow_ellipsis(hidden: Vec<ViewNode>) -> ViewNode {
-    let items: Vec<ViewNode> = hidden.into_iter().map(as_hidden_item).collect();
+/// Which crumbs sit in the menu is derived from `max_visible`; whether it
+/// shows is the caller's `open`. Until 2026-12-13 the menu was in the tree
+/// whenever crumbs overflowed, so every collapsed trail drew its menu open
+/// over whatever lay below it; the gallery's first overflow cell showed it.
+fn overflow_ellipsis(hidden: Vec<ViewNode>, open: bool) -> ViewNode {
     let trigger = text("trigger", ELLIPSIS)
         .interactive(Role::Button, OVERFLOW_LABEL, OVERFLOW_INTENTS)
         .with_behaviour(TOGGLES_ON_RELEASE)
         .with_focus_figure(FocusFigure::BarUnder);
-    let overlay = menu("hidden", OVERFLOW_LABEL, items);
-    let mut node = stack("overflow", Axis::Horizontal, None, vec![trigger, overlay]);
+    let mut children = vec![trigger];
+    if open {
+        let items: Vec<ViewNode> = hidden.into_iter().map(as_hidden_item).collect();
+        children.push(menu("hidden", OVERFLOW_LABEL, items));
+    }
+    let mut node = stack("overflow", Axis::Horizontal, None, children);
     node.props.align = Some(Align::Center);
+    node.semantics.expanded = Some(open);
     node
 }
 
@@ -555,7 +566,7 @@ mod tests {
             breadcrumb_item("ref", "Reference"),
             breadcrumb_item_current("here", "Rebuild"),
         ];
-        let all = breadcrumb_overflow("trail", 5, crumbs.clone());
+        let all = breadcrumb_overflow("trail", 5, crumbs.clone(), true);
         assert_eq!(
             child_keys(&all),
             [
@@ -564,7 +575,7 @@ mod tests {
         );
         assert!(!has_key(&all, "overflow"));
 
-        let node = breadcrumb_overflow("trail", 3, crumbs);
+        let node = breadcrumb_overflow("trail", 3, crumbs, true);
         assert_eq!(
             child_keys(&node),
             ["home", "sep-1", "overflow", "sep-2", "ref", "sep-3", "here"]
@@ -620,6 +631,7 @@ mod tests {
                 breadcrumb_item_icon("docs", IconMark::Calendar, "Docs"),
                 breadcrumb_item_current("here", "Here"),
             ],
+            true,
         );
         assert_eq!(
             child_keys(&node),
@@ -633,6 +645,34 @@ mod tests {
         assert_eq!(named(&node, "here").semantics.role, None);
     }
 
+    /// Shut, the ellipsis stands alone: no menu, no hidden crumb in the
+    /// tree, and the trigger's stack says it is collapsed. Open, the same
+    /// call grows the menu and says expanded. Nothing else in the trail
+    /// moves.
+    #[test]
+    fn a_shut_overflow_draws_the_ellipsis_alone_and_an_open_one_its_menu() {
+        let crumbs = || {
+            vec![
+                breadcrumb_item("a", "Alpha"),
+                breadcrumb_item("b", "Bravo"),
+                breadcrumb_item("c", "Charlie"),
+                breadcrumb_item_current("d", "Delta"),
+            ]
+        };
+        let shut = breadcrumb_overflow("trail", 2, crumbs(), false);
+        let open = breadcrumb_overflow("trail", 2, crumbs(), true);
+        assert_eq!(child_keys(&shut), child_keys(&open));
+        let overflow = named(&shut, "overflow");
+        assert_eq!(overflow.semantics.expanded, Some(false));
+        assert!(has_key(overflow, "trigger"));
+        assert!(!has_key(overflow, "hidden"));
+        assert!(!has_key(overflow, "b"));
+        let overflow = named(&open, "overflow");
+        assert_eq!(overflow.semantics.expanded, Some(true));
+        assert!(has_key(overflow, "hidden"));
+        assert!(has_key(overflow, "b"));
+    }
+
     #[test]
     fn breadcrumb_overflow_keeps_first_and_last_when_budget_is_two() {
         let node = breadcrumb_overflow(
@@ -644,6 +684,7 @@ mod tests {
                 breadcrumb_item("c", "Charlie"),
                 breadcrumb_item_current("d", "Delta"),
             ],
+            true,
         );
         assert_eq!(child_keys(&node), ["a", "sep-1", "overflow", "sep-2", "d"]);
         let overflow = named(&node, "overflow");
@@ -662,6 +703,7 @@ mod tests {
                 breadcrumb_item("b", "B"),
                 breadcrumb_item_current("c", "C"),
             ],
+            true,
         );
         assert_eq!(child_keys(&node), ["a", "sep-1", "overflow", "sep-2", "c"]);
         assert!(has_key(named(&node, "overflow"), "b"));

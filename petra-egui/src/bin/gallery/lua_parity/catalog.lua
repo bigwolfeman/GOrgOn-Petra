@@ -207,6 +207,18 @@ local function page_body(state, row)
   -- skeleton, T034 sizes). Disabled leads, Warning follows, Skeleton and
   -- Sizes last, the order `page_body` composes.
   local sections = { card }
+  if state.variants ~= nil and #state.variants > 0 then
+    -- The same seeding contract for `state.variants`, the page's built
+    -- forms and states its body does not show (spec 005 T112), seeded from
+    -- `Page::variants` through `catalog.rs::variant_cells`.
+    table.insert(sections, ui.section({
+      key = "variants",
+      label = "Variants",
+      children = {
+        common.body("variants-body", "spacing.md", state.variants),
+      },
+    }))
+  end
   if state.disabled ~= nil and #state.disabled > 0 then
     -- The cells themselves are seeded through `state.disabled` from the Rust
     -- page's own `Page::disabled` (`lua_parity.rs`), not transcribed here:

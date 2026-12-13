@@ -28,15 +28,18 @@
 //! tile that holds a picture needs no size of its own. An unregistered source
 //! takes none. [`ImageSources::remove`] forgets a source, so a host that
 //! registers a picture for as long as something shows it can give the memory
-//! back. A side over the GPU's largest texture is averaged down at upload,
+//! back, and [`ImageSources::release_owner`] forgets everything one owner
+//! registered (FR-037; see [`ImageSources`]). A side over the GPU's largest texture is averaged down at upload,
 //! because egui panics on a texture the GPU cannot hold; the layout size
 //! stays the pixel size.
 
 use std::collections::BTreeMap;
 
 use egui::{ColorImage, Context, Rect, TextureHandle, TextureOptions, Vec2};
+use gorgon_petra::draw::AssetRef;
 use gorgon_petra::geom::Size;
 use gorgon_petra::layout::SizeProposal;
+use gorgon_petra::semantic::{ContributionId, contribution_key};
 
 /// Raw RGBA8 pixels a host registers under a source name.
 ///
@@ -177,18 +180,43 @@ impl std::fmt::Display for PixelsError {
 
 impl std::error::Error for PixelsError {}
 
-/// Host-registered image sources, decoded and uploaded to the GPU behind a
-/// source-keyed cache.
+/// Registered image assets, decoded and uploaded to the GPU behind a cache
+/// keyed by [`AssetRef`].
 ///
 /// Empty by default: a frame with no registrations resolves nothing, and
 /// every image source lands in [`crate::paint::PaintReport::undrawn`] named
 /// by itself — the same "declared, not registered, so it is named" shape
 /// [`crate::paint::CustomPainters`] uses for `PaintContent.custom`.
+///
+/// # Ownership (FR-037)
+///
+/// Every entry has an owner, the first half of its [`AssetRef`]. Two owners
+/// that both register `icon.png` hold two pictures, and
+/// [`ImageSources::release_owner`] drops one owner's entries without touching
+/// anyone else's. The host's own pictures sit under
+/// [`AssetRef::HOST_OWNER`], which is what the bare-name methods
+/// ([`ImageSources::register`], [`ImageSources::resolve`], ...) read and
+/// write, so a host that never names an owner sees the registry it always
+/// had.
+///
+/// A contributed surface's owner is its mount key, `ui:<id>`
+/// ([`contribution_owner`]): the same string that already attributes every
+/// node of the surface to its fiber (`contracts/surface-contribution.md`
+/// §9). [`crate::host::Host::set_contributions`] releases that owner when
+/// the contribution is retracted, which is the unload path (§7), so an asset
+/// owned by a fiber does not outlive the fiber's surface.
 #[derive(Default)]
 pub struct ImageSources {
-    pixels: BTreeMap<String, ImagePixels>,
-    uploaded: BTreeMap<String, TextureHandle>,
+    pixels: BTreeMap<AssetRef, ImagePixels>,
+    uploaded: BTreeMap<AssetRef, TextureHandle>,
     revision: u64,
+}
+
+/// The owner a contributed surface's assets are registered under: its mount
+/// key, `ui:<id>`.
+#[must_use]
+pub fn contribution_owner(id: ContributionId) -> String {
+    contribution_key(id).as_str().to_owned()
 }
 
 impl ImageSources {
@@ -198,44 +226,88 @@ impl ImageSources {
         Self::default()
     }
 
-    /// Register `source`'s pixel data, refusing a byte-count mismatch with
+    /// Register `source`'s pixel data under the host owner. See
+    /// [`ImageSources::register_asset`].
+    ///
+    /// # Errors
+    /// [`PixelsError`] when the byte count does not match the declared size.
+    pub fn register(
+        &mut self,
+        source: impl Into<String>,
+        pixels: ImagePixels,
+    ) -> Result<(), PixelsError> {
+        self.register_asset(AssetRef::host(source), pixels)
+    }
+
+    /// Register `asset`'s pixel data, refusing a byte-count mismatch with
     /// [`PixelsError`] (FR-036) and leaving the registry untouched: a
     /// refused registration keeps whatever is already registered under the
     /// name — and if nothing is, the name resolves to nothing and
     /// [`crate::paint`] names it in `undrawn`.
     ///
     /// Replacing an existing registration evicts its cached upload: the
-    /// next [`ImageSources::resolve`] re-decodes and re-uploads rather than
-    /// drawing the picture registered under the old name. Without the
-    /// eviction a host that hot-swaps a source (a live chart, a changed
-    /// icon) would draw stale pixels forever, since the cache has no other
-    /// way to learn the registration changed.
-    pub fn register(
+    /// next resolve re-decodes and re-uploads rather than drawing the
+    /// picture registered under the old name. Without the eviction a host
+    /// that hot-swaps a source (a live chart, a changed icon) would draw
+    /// stale pixels forever, since the cache has no other way to learn the
+    /// registration changed.
+    ///
+    /// # Errors
+    /// [`PixelsError`] when the byte count does not match the declared size.
+    pub fn register_asset(
         &mut self,
-        source: impl Into<String>,
+        asset: AssetRef,
         pixels: ImagePixels,
     ) -> Result<(), PixelsError> {
         pixels.validate()?;
-        let source = source.into();
-        self.uploaded.remove(&source);
-        self.pixels.insert(source, pixels);
+        self.uploaded.remove(&asset);
+        self.pixels.insert(asset, pixels);
         self.revision += 1;
         Ok(())
     }
 
-    /// Forget `source`: its pixels and its upload. `true` when something was
-    /// registered under the name.
+    /// Forget the host's `source`: its pixels and its upload. `true` when
+    /// something was registered under the name.
     ///
     /// A host that registers a picture for as long as something shows it
     /// calls this when nothing does, so the pixels and the texture do not
     /// outlive their use.
     pub fn remove(&mut self, source: &str) -> bool {
-        self.uploaded.remove(source);
-        let removed = self.pixels.remove(source).is_some();
+        let asset = AssetRef::host(source);
+        self.uploaded.remove(&asset);
+        let removed = self.pixels.remove(&asset).is_some();
         if removed {
             self.revision += 1;
         }
         removed
+    }
+
+    /// Forget every asset `owner` registered, pixels and uploads, and answer
+    /// how many there were. Every other owner's entries stay, including
+    /// entries under the same names.
+    ///
+    /// The release half of FR-037: the host calls it when the owner's
+    /// surface is retracted, so nothing a fiber registered survives the
+    /// fiber's unload.
+    pub fn release_owner(&mut self, owner: &str) -> usize {
+        let before = self.pixels.len();
+        self.pixels.retain(|asset, _| asset.owner != owner);
+        self.uploaded.retain(|asset, _| asset.owner != owner);
+        let released = before - self.pixels.len();
+        if released > 0 {
+            self.revision += 1;
+        }
+        released
+    }
+
+    /// How many assets `owner` holds. The leak check's question: zero after
+    /// the owner's unload.
+    #[must_use]
+    pub fn owned_by(&self, owner: &str) -> usize {
+        self.pixels
+            .keys()
+            .filter(|asset| asset.owner == owner)
+            .count()
     }
 
     /// Moves on every registration and every removal that removed
@@ -247,35 +319,47 @@ impl ImageSources {
         self.revision
     }
 
-    /// The registered names, in order.
+    /// The host's registered names, in order.
     pub fn sources(&self) -> impl Iterator<Item = &str> {
-        self.pixels.keys().map(String::as_str)
+        self.pixels
+            .keys()
+            .filter(|asset| asset.owner == AssetRef::HOST_OWNER)
+            .map(|asset| asset.name.as_str())
     }
 
-    /// The natural size of `source` in pixels, `(width, height)`, or `None`
-    /// when nothing is registered under the name. Layout reads this, so a
-    /// registered picture takes room and an unregistered one takes none.
+    /// The natural size of the host's `source` in pixels, `(width, height)`,
+    /// or `None` when nothing is registered under the name. Layout reads
+    /// this, so a registered picture takes room and an unregistered one
+    /// takes none.
     #[must_use]
     pub fn size(&self, source: &str) -> Option<(usize, usize)> {
-        self.pixels.get(source).map(|p| (p.width, p.height))
+        self.pixels
+            .get(&AssetRef::host(source))
+            .map(|p| (p.width, p.height))
     }
 
-    /// The texture for `source`, uploading it to `ctx` on first use and
+    /// The texture for the host's `source`. See
+    /// [`ImageSources::resolve_asset`].
+    pub fn resolve(&mut self, ctx: &Context, source: &str) -> Option<&TextureHandle> {
+        self.resolve_asset(ctx, &AssetRef::host(source))
+    }
+
+    /// The texture for `asset`, uploading it to `ctx` on first use and
     /// returning the cached handle after.
     ///
-    /// `None` when nothing is registered under this name, or when the
-    /// registered pixels fail to decode — the caller
+    /// `None` when nothing is registered under this `owner/name`, or when
+    /// the registered pixels fail to decode — the caller
     /// ([`crate::paint::paint_body`]) is what turns that into an `undrawn`
     /// entry naming the source; this method only ever answers "is there a
     /// texture," never why there is not one.
-    pub fn resolve(&mut self, ctx: &Context, source: &str) -> Option<&TextureHandle> {
-        if !self.uploaded.contains_key(source) {
+    pub fn resolve_asset(&mut self, ctx: &Context, asset: &AssetRef) -> Option<&TextureHandle> {
+        if !self.uploaded.contains_key(asset) {
             let max_side = ctx.input(|input| input.max_texture_side);
-            let image = self.pixels.get(source)?.decode(max_side)?;
-            let handle = ctx.load_texture(source, image, TextureOptions::LINEAR);
-            self.uploaded.insert(source.to_owned(), handle);
+            let image = self.pixels.get(asset)?.decode(max_side)?;
+            let handle = ctx.load_texture(asset.wire(), image, TextureOptions::LINEAR);
+            self.uploaded.insert(asset.clone(), handle);
         }
-        self.uploaded.get(source)
+        self.uploaded.get(asset)
     }
 }
 
@@ -328,7 +412,9 @@ pub fn contain(offer: Rect, natural: Vec2) -> Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::{ImagePixels, ImageSources, PixelsError, contain, measure};
+    use super::{
+        AssetRef, ImagePixels, ImageSources, PixelsError, contain, contribution_owner, measure,
+    };
     use egui::{Context, Rect, Vec2, pos2, vec2};
     use gorgon_petra::geom::Size;
     use gorgon_petra::layout::{Proposal, SizeProposal};
@@ -442,7 +528,7 @@ mod tests {
         let mut sources = ImageSources::new();
         // Past `try_new` and `register`, on purpose — see the doc above.
         sources.pixels.insert(
-            "broken".into(),
+            AssetRef::host("broken"),
             ImagePixels {
                 width: 4,
                 height: 4,
@@ -472,7 +558,7 @@ mod tests {
         // straight into the private field, simulating a resolve call that
         // bypassed decoding because the answer was already cached.
         sources.pixels.insert(
-            "logo".into(),
+            AssetRef::host("logo"),
             ImagePixels {
                 width: 4,
                 height: 4,
@@ -594,6 +680,65 @@ mod tests {
             Size::new(20.0, 10.0)
         );
         assert_eq!(measure((0, 0), SizeProposal::zero()), Size::ZERO);
+    }
+
+    /// Two owners' `icon.png` are two pictures, and releasing one owner
+    /// forgets its entries, pixels and upload alike, and nothing else.
+    #[test]
+    fn release_owner_forgets_one_owners_assets_and_keeps_every_other() {
+        let ctx = headless();
+        let mut sources = ImageSources::new();
+        let weather = AssetRef::new("ui:3", "icon.png");
+        let clock = AssetRef::new("ui:4", "icon.png");
+        sources
+            .register_asset(weather.clone(), red_pixels(2, 2))
+            .unwrap();
+        sources
+            .register_asset(clock.clone(), red_pixels(4, 4))
+            .unwrap();
+        sources.register("icon.png", red_pixels(8, 8)).unwrap();
+        assert_eq!(
+            sources.resolve_asset(&ctx, &weather).unwrap().size(),
+            [2, 2]
+        );
+        assert_eq!(sources.resolve_asset(&ctx, &clock).unwrap().size(), [4, 4]);
+        assert_eq!(sources.resolve(&ctx, "icon.png").unwrap().size(), [8, 8]);
+
+        let before = sources.revision();
+        assert_eq!(sources.release_owner("ui:3"), 1);
+        assert!(sources.revision() > before, "a release moves the revision");
+        assert!(sources.resolve_asset(&ctx, &weather).is_none());
+        assert_eq!(sources.owned_by("ui:3"), 0);
+        assert_eq!(sources.resolve_asset(&ctx, &clock).unwrap().size(), [4, 4]);
+        assert_eq!(sources.size("icon.png"), Some((8, 8)));
+
+        let settled = sources.revision();
+        assert_eq!(sources.release_owner("ui:3"), 0, "nothing left to release");
+        assert_eq!(
+            sources.revision(),
+            settled,
+            "an empty release changes nothing"
+        );
+    }
+
+    /// The host's bare names are the `host` owner and nothing else: a
+    /// plugin's `x.png` is not reachable by the host's name, and the host's
+    /// name list does not show it.
+    #[test]
+    fn the_bare_name_methods_read_only_the_host_owner() {
+        let mut sources = ImageSources::new();
+        sources
+            .register_asset(AssetRef::new("ui:9", "x.png"), red_pixels(1, 1))
+            .unwrap();
+        assert_eq!(sources.size("x.png"), None);
+        assert!(!sources.remove("x.png"));
+        assert_eq!(sources.sources().count(), 0);
+        assert_eq!(sources.owned_by("ui:9"), 1);
+        assert_eq!(
+            contribution_owner(gorgon_petra::semantic::ContributionId::new(9)),
+            "ui:9",
+            "a surface's owner is its mount key"
+        );
     }
 
     #[test]

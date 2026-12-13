@@ -6,7 +6,9 @@ use gorgon_petra::component::{
 };
 use gorgon_petra::geom::Align;
 use gorgon_petra::input::InputEvent;
-use gorgon_petra::tree::{AxisConstraint, Constraints, NodeKind, Props, TrackSize, ViewNode};
+use gorgon_petra::tree::{
+    AxisConstraint, Constraints, InsetRefs, NodeKind, Props, TrackSize, ViewNode,
+};
 
 use super::Page;
 use super::common::{filled_body, path_has, sp, tok};
@@ -21,6 +23,10 @@ const ITEMS: [(&str, &str); 2] = [
     ("shell-switcher-petra", "Petra"),
     ("shell-switcher-inspector", "Inspector"),
 ];
+
+/// How tall the Variants cell's stand-in viewport is: enough to read the
+/// open panel as a column rather than as a line of text.
+const VARIANT_HEIGHT: f32 = 160.0;
 
 /// How tall the stand-in viewport is.
 ///
@@ -60,6 +66,67 @@ impl Default for UiShellRightPanel {
 impl Page for UiShellRightPanel {
     fn row(&self) -> &'static str {
         "UI shell right panel"
+    }
+
+    fn variants(&self) -> Vec<ViewNode> {
+        use gorgon_petra::component::{text, ui_shell_right_panel};
+
+        // Register rows #594, #595, #613, #614: Carbon's empty header panel,
+        // open (256 wide) beside shut (mounted, zero wide). The panel is
+        // `$layer` on a `$background` page, so the cell stands them on the
+        // page ground at a fixed height, as the body's stand-in viewport
+        // does; on the section's own raised card the open panel's fill
+        // would vanish into the card.
+        // The empty panel has no inset of its own; its content brings one,
+        // as a notifications list's rows would.
+        let mut note = super::common::column(
+            "var-open-body",
+            None,
+            vec![text("var-open-note", "Nothing new")],
+        );
+        note.props.padding = Some(InsetRefs {
+            left: Some(tok("spacing-05")),
+            right: Some(tok("spacing-05")),
+            ..InsetRefs::default()
+        });
+        let mut ground = ViewNode::new(NodeKind::Grid, "var-ground").with_props(Props {
+            columns: vec![TrackSize::Weight { weight: 1.0 }],
+            rows: vec![TrackSize::Weight { weight: 1.0 }],
+            ..Props::default()
+        });
+        ground
+            .props
+            .tokens
+            .insert("background".into(), tok("surface.base"));
+        let mut panels = ViewNode::new(NodeKind::Grid, "var-panels")
+            .with_props(Props {
+                columns: vec![
+                    TrackSize::Weight { weight: 1.0 },
+                    TrackSize::FitContent,
+                    TrackSize::FitContent,
+                ],
+                rows: vec![TrackSize::Weight { weight: 1.0 }],
+                align: Some(Align::Stretch),
+                ..Props::default()
+            })
+            .with_children(vec![
+                ground,
+                ui_shell_right_panel("var-open", "Notifications", true, vec![note]),
+                ui_shell_right_panel("var-shut", "Notifications", false, Vec::new()),
+            ])
+            .with_constraints(Constraints {
+                vertical: AxisConstraint {
+                    min: Some(VARIANT_HEIGHT),
+                    max: Some(VARIANT_HEIGHT),
+                    priority: 0,
+                },
+                ..Constraints::default()
+            });
+        panels
+            .props
+            .tokens
+            .insert("background".into(), tok("surface.base"));
+        vec![panels]
     }
 
     fn body(&self) -> ViewNode {

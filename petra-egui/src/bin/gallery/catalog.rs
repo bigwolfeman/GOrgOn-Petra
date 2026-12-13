@@ -419,6 +419,16 @@ impl Catalog {
             .unwrap_or_default()
     }
 
+    /// The open page's own variant cell(s) (spec 005 T112): the built
+    /// forms and states its body does not show. The same one-home seam as
+    /// [`Self::disabled_cells`]: [`Self::page_body`] places them and
+    /// `lua_parity` seeds `state.variants` from this call.
+    pub(crate) fn variant_cells(&self) -> Vec<ViewNode> {
+        self.open_page()
+            .map(|page| page.variants())
+            .unwrap_or_default()
+    }
+
     /// The open page's own warning cell(s) (spec 008 US4) — one per
     /// warning state the component's slice documents, or none.
     ///
@@ -461,7 +471,8 @@ impl Catalog {
     /// (`.agents/notes/implemented/architecture/2026-09-18-the-gallery-chrome-reaches-lua.md`).
     /// The state cells sit *beside* the card rather than inside it and are
     /// never re-seated: each is its own top-level section, a card at the same
-    /// depth the page body is. Disabled leads, Warning follows, Skeleton
+    /// depth the page body is. Variants (spec 005 T112) come first, the
+    /// forms the body has no room for; then Disabled, Warning, Skeleton
     /// and Sizes last: the disabled state is a state of the component the
     /// page displays, a warning is a validation state of the live one
     /// (FR-019), a skeleton is the placeholder for one that has not
@@ -469,6 +480,14 @@ impl Catalog {
     /// (FR-025).
     fn page_body(&self) -> ViewNode {
         let mut sections = vec![seat_card(self.page_body_raw())];
+        let cells = self.variant_cells();
+        if !cells.is_empty() {
+            sections.push(section(
+                "variants",
+                "Variants",
+                vec![body("variants-body", sp("spacing.md"), cells)],
+            ));
+        }
         let cells = self.disabled_cells();
         if !cells.is_empty() {
             sections.push(section(

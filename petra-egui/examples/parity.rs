@@ -80,8 +80,8 @@ use std::sync::Arc;
 
 use egui::{Context, FontId, RawInput};
 use gorgon_petra::component::{
-    button, checkbox, field, heading, on_layer, primary_button, progress, radio, section, tab,
-    tab_bar, text, toggle,
+    button, checkbox, field, field_readonly, heading, hinted, on_layer, primary_button, progress,
+    radio, section, tab, tab_bar, text, toggle,
 };
 use gorgon_petra::frame::PetrifiedFrame;
 use gorgon_petra::geom::{Align, Axis};
@@ -624,36 +624,16 @@ impl Parity {
         )
     }
 
-    /// The two shapes of text entry: the `field` component, and a bare
-    /// `NodeKind::Input` that takes no input.
+    /// The two shapes of text entry the library builds: an editable
+    /// [`field`], and [`field_readonly`], which keeps focus and drops typing.
     ///
-    /// The bare one is not a demonstration of an editable box — it declares no
-    /// interactions, so nothing can focus or type into it. It is here because
-    /// the component builds its own `Input` internally and this file must
-    /// prove that the kind is reachable directly too, on both targets.
+    /// This card used to build the second one by hand as a bare
+    /// `NodeKind::Input`, to prove the kind reachable without the component.
+    /// Spec 005 retired contract C13 and the library now has the read-only
+    /// input Carbon documents, so the card composes it. `Input` is still
+    /// declared on this page, inside both fields; `every_node_kind_is_declared`
+    /// walks the built tree and finds it there.
     fn form_card() -> ViewNode {
-        let mut readonly = Props {
-            placeholder: Some("wasm32-unknown-unknown".to_owned()),
-            style: Some(tok("typography.body")),
-            ..Props::default()
-        };
-        // `surface.raised`, not `surface.base`, and seated with `on_layer`
-        // below at the call site — the same recipe `field`'s own doc spells
-        // out ("seats a field one step ahead of whatever it is placed on,
-        // so it reads as a well cut into the card"). This node exists to
-        // prove `NodeKind::Input` is reachable without the component, so it
-        // earns that by matching what the component actually paints, not by
-        // improvising a different box.
-        readonly
-            .tokens
-            .insert("background".into(), tok("surface.raised"));
-        readonly
-            .tokens
-            .insert("foreground".into(), tok("text.muted"));
-        readonly
-            .tokens
-            .insert("radius".into(), tok("shape.corner-sm"));
-
         let grid = ViewNode::new(NodeKind::Grid, "form")
             .with_props(Props {
                 columns: vec![
@@ -681,14 +661,10 @@ impl Parity {
                 Align::Center,
                 vec![caption("l-target-text", "build target")],
             ))
-            .child(
-                on_layer(
-                    ViewNode::new(NodeKind::Input, "f-target").with_props(readonly),
-                    1,
-                )
-                // Not `field()`, so it does not carry `size-md` itself.
-                .with_constraints(at_least(Axis::Vertical, 40.0)),
-            );
+            .child(hinted(
+                field_readonly("f-target", "build target"),
+                "wasm32-unknown-unknown",
+            ));
 
         section(
             "form",
@@ -700,9 +676,8 @@ impl Parity {
                     grid,
                     note(
                         "note",
-                        "The second box is a bare Input with no interactions: it is \
-                         here to prove the kind is reachable without the component, \
-                         not to be typed into.",
+                        "The second box is read-only: it takes focus and shows its \
+                         value, and it does not take typing.",
                     ),
                 ],
             )],
