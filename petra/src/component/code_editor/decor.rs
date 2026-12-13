@@ -77,6 +77,10 @@ const WORD_BAND: &str = "layer-hover";
 /// scrollbar slider does (about eleven L* over the ground), not the faint
 /// hover step. The ruler's marks paint over it.
 pub const RULER_WINDOW_INK: &str = "layer-selected-hover";
+/// The selection's ruler mark: a [`Tick::Band`] in the border tone, a step
+/// over the window and well under the text tones, as VS Code's selection
+/// mark is faint. A find match on the same rows paints over it.
+pub const RULER_SELECTION_INK: &str = "border.subtle";
 /// Diagnostic inks.
 const ERROR_INK: &str = "support-error";
 const WARNING_INK: &str = "support-warning";
@@ -306,7 +310,12 @@ pub enum Lane {
 /// find match) never differ by ink alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tick {
-    /// The lane's full width: added lines, errors, the selection.
+    /// The lane's full width, under every other mark in the lane: the
+    /// selection, in [`RULER_SELECTION_INK`]. A band is a ground, not a
+    /// mark: a half-width find match on its rows stays whole over it, where
+    /// a full mark that shares its pixel rows would hide it.
+    Band,
+    /// The lane's full width: added lines, errors.
     Full,
     /// Half the lane's width: modified lines, warnings, find matches.
     Half,
@@ -800,7 +809,11 @@ pub fn overview_ruler(
     let lane_w = width / 3.0;
     // Bucket: (lane, pixel row) -> the first mark's ink and shape there;
     // runs of the same pair on consecutive pixel rows merge into one shape.
+    // Bands bucket apart and paint first, so a mark on their rows stays
+    // whole over them.
     let rows = height.ceil() as usize + 1;
+    let mut bands: [Vec<Option<(&'static str, Tick)>>; 3] =
+        [vec![None; rows], vec![None; rows], vec![None; rows]];
     let mut grid: [Vec<Option<(&'static str, Tick)>>; 3] =
         [vec![None; rows], vec![None; rows], vec![None; rows]];
     for m in marks {
@@ -812,7 +825,12 @@ pub fn overview_ruler(
         };
         let y0 = (first as f32 * per_row).floor() as usize;
         let y1 = ((last as f32 + 1.0) * per_row).ceil().max(y0 as f32 + 2.0) as usize;
-        for cell in grid[k].iter_mut().take(y1.min(rows)).skip(y0.min(rows)) {
+        let cells = if m.tick == Tick::Band {
+            &mut bands[k]
+        } else {
+            &mut grid[k]
+        };
+        for cell in cells.iter_mut().take(y1.min(rows)).skip(y0.min(rows)) {
             // Diagnostics: the most severe wins (error over warning over
             // info); elsewhere the first mark stays.
             match cell {
@@ -824,7 +842,8 @@ pub fn overview_ruler(
             }
         }
     }
-    for (k, lane) in grid.iter().enumerate() {
+    for (k, lane) in bands.iter().chain(grid.iter()).enumerate() {
+        let k = k % 3;
         let x = k as f32 * lane_w;
         let mut y = 0;
         while y < lane.len() {
@@ -840,7 +859,7 @@ pub fn overview_ruler(
             let h = ((y - start) as f32).min(height - top);
             let w = lane_w - 1.0;
             commands.push(match tick {
-                Tick::Full => rect(x + 0.5, top, w, h, filled(token)),
+                Tick::Band | Tick::Full => rect(x + 0.5, top, w, h, filled(token)),
                 Tick::Half => rect(x + 0.5, top, (w / 2.0).max(1.0), h, filled(token)),
                 Tick::Wedge => {
                     // Point at the text (left); as tall as the lane is
@@ -952,6 +971,49 @@ mod tests {
             "not the faint hover step"
         );
         assert!(list.len() > 1, "the mark paints over it");
+    }
+
+    /// A band paints under the marks of its lane, whatever order they come
+    /// in: a find match on a selected row stays whole, half the lane wide,
+    /// over the band's full width.
+    #[test]
+    fn a_band_paints_under_the_marks_on_its_rows() {
+        let band = RulerMark {
+            first: 10,
+            last: 30,
+            lane: Lane::Centre,
+            ink: super::RULER_SELECTION_INK,
+            tick: Tick::Band,
+        };
+        let find = RulerMark {
+            first: 20,
+            last: 20,
+            lane: Lane::Centre,
+            ink: "border-strong",
+            tick: Tick::Half,
+        };
+        let list = overview_ruler(&[band, find], 100, None, 12.0, 200.0);
+        let rects: Vec<(crate::geom::Rect, crate::draw::Paint)> = list
+            .commands()
+            .iter()
+            .filter_map(|c| match c {
+                crate::draw::Command::Rect { rect, paint, .. } => Some((*rect, paint.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rects.len(), 2, "{rects:?}");
+        assert_eq!(rects[0].1, super::filled(super::RULER_SELECTION_INK));
+        assert_eq!(rects[1].1, super::filled("border-strong"));
+        assert!(rects[1].0.w < rects[0].0.w, "the match is narrower");
+        assert!(
+            rects[1].0.y >= rects[0].0.y && rects[1].0.y < rects[0].0.y + rects[0].0.h,
+            "the match sits on the band's rows"
+        );
+        assert_ne!(
+            super::RULER_SELECTION_INK,
+            "text.primary",
+            "the selection mark is faint"
+        );
     }
 
     #[test]
