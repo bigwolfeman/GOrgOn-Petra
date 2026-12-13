@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use egui::ViewportBuilder;
 use gorgon_petra::component::{
-    button, content_switcher, content_switcher_item, heading, list_row, seat_card, section, text,
+    button, content_switcher, content_switcher_item, heading, list_row, seat_cards, section, text,
 };
 use gorgon_petra::frame::PetrifiedFrame;
 use gorgon_petra::geom::{Align, Axis};
@@ -466,15 +466,16 @@ impl Catalog {
     /// disabled cell(s), skeleton cell and size-step cell(s) beside it when
     /// the component has them (spec 008 T025, T020, T034).
     ///
-    /// The re-seat walk is `component::seat_card` now, shared with the Lua
+    /// The re-seat walk is `component::seat_cards` now, shared with the Lua
     /// chrome mirror through the registry
     /// (`.agents/notes/implemented/architecture/2026-09-18-the-gallery-chrome-reaches-lua.md`).
-    /// The state cells sit *beside* the card rather than inside it: each is
-    /// its own top-level section, a card at the same depth the page body is,
-    /// and each is re-seated against its own card the way the body is. They
-    /// were not until 2026-12-13, so a `surface.raised` fill in a state cell
-    /// resolved to its card's own tone: the right panel's Variants cell and
-    /// every disabled tag drew no edge against the card they sat on. Variants (spec 005 T112) come first, the
+    /// The state cells sit *beside* the body rather than inside it: each is
+    /// its own top-level section, a card at the same depth as the body's
+    /// cards, with the same tone and the same gap. Until 2026-12-13 only the
+    /// body was re-seated, as one card even when it was a column of
+    /// sections: the body's sections drew a step lighter than the state
+    /// cards, with twice their gap, and a `surface.raised` fill in a state
+    /// cell drew its card's own tone. Variants (spec 005 T112) come first, the
     /// forms the body has no room for; then Disabled, Warning, Skeleton
     /// and Sizes last: the disabled state is a state of the component the
     /// page displays, a warning is a validation state of the live one
@@ -482,50 +483,50 @@ impl Catalog {
     /// arrived, and a size step is the shape the component builds at
     /// (FR-025).
     fn page_body(&self) -> ViewNode {
-        let mut sections = vec![seat_card(self.page_body_raw())];
+        let mut sections = vec![self.page_body_raw()];
         let cells = self.variant_cells();
         if !cells.is_empty() {
-            sections.push(seat_card(section(
+            sections.push(section(
                 "variants",
                 "Variants",
                 vec![body("variants-body", sp("spacing.md"), cells)],
-            )));
+            ));
         }
         let cells = self.disabled_cells();
         if !cells.is_empty() {
-            sections.push(seat_card(section(
+            sections.push(section(
                 "disabled",
                 "Disabled",
                 vec![body("disabled-body", sp("spacing.md"), cells)],
-            )));
+            ));
         }
         let cells = self.warning_cells();
         if !cells.is_empty() {
-            sections.push(seat_card(section(
+            sections.push(section(
                 "warning",
                 "Warning",
                 vec![body("warning-body", sp("spacing.md"), cells)],
-            )));
+            ));
         }
         if let Some(cell) = self.skeleton_cell() {
-            sections.push(seat_card(section(
+            sections.push(section(
                 "skeleton",
                 "Skeleton",
                 vec![body("skeleton-body", sp("spacing.md"), vec![cell])],
-            )));
+            ));
         }
         let cells = self.size_cells();
         if !cells.is_empty() {
-            sections.push(seat_card(section(
+            sections.push(section(
                 "sizes",
                 "Sizes",
                 vec![body("sizes-body", sp("spacing.md"), cells)],
-            )));
+            ));
         }
-        match sections.len() {
-            1 => sections.pop().expect("one section"),
-            _ => column("page-with-sections", sp("spacing.md"), sections),
-        }
+        // One column for every page, so one walk seats every card the same
+        // way: `seat_cards` opens a body that is a column of sections and
+        // gives its cards this column's gap.
+        seat_cards(column("page-with-sections", sp("spacing.md"), sections))
     }
 
     fn page_body_raw(&self) -> ViewNode {
@@ -1368,6 +1369,182 @@ mod tests {
             }
         }
         assert!(seen > 0, "no page carried a state section to check");
+    }
+
+    /// Every card on a page wears one tone and stands one gap from the next.
+    ///
+    /// A card is the first node with a fill on the way down from the page's
+    /// column; fill-less containers on the way are looked through. Until
+    /// 2026-12-13 a page whose body was a column of sections drew those
+    /// sections a layer step lighter than the state cards below them
+    /// (`seat_card` took the fill-less column for the card), with the body
+    /// column's own gap: Tag's Tags and Colours stood 32 apart, every other
+    /// pair 12.
+    #[test]
+    fn every_card_in_the_catalog_has_one_tone_and_one_gap() {
+        fn cards<'a>(node: &'a ViewNode, path: &str, out: &mut Vec<(String, &'a ViewNode)>) {
+            for child in &node.children {
+                let path = format!("{path}/{}", child.key.as_str());
+                if child.props.tokens.contains_key("background") {
+                    out.push((path, child));
+                } else {
+                    cards(child, &path, out);
+                }
+            }
+        }
+        // One tone and one gap across the whole catalog, not only within a
+        // page: a page whose cards all sat in its own column was uniform
+        // with itself and still one step lighter, and twice as far apart,
+        // as every other page.
+        let mut first_tone: Option<String> = None;
+        let mut first_gap: Option<f32> = None;
+        let mut app = Catalog::default();
+        let mut checked = 0;
+        for index in 0..app.roster.len() {
+            app.page = index;
+            if !app.current().is_built() {
+                continue;
+            }
+            let page = app.current().row.component;
+            let column = app.page_body();
+            let mut found = Vec::new();
+            cards(&column, "page-with-sections", &mut found);
+            for (path, card) in &found {
+                let tone = card.props.tokens["background"].as_str();
+                let first = first_tone.get_or_insert_with(|| tone.to_owned());
+                assert_eq!(
+                    tone, first,
+                    "{page}: `{path}` is `{tone}`, the catalog's first card is `{first}`"
+                );
+            }
+            let frame = frame_of(&mut app);
+            let mut rects: Vec<(String, gorgon_petra::geom::Rect)> = found
+                .iter()
+                .map(|(path, _)| {
+                    let tail = format!("/{path}");
+                    let placed = frame
+                        .placements
+                        .iter()
+                        .find(|p| p.id.ends_with(&tail))
+                        .unwrap_or_else(|| panic!("{page}: `{path}` is not placed"));
+                    (path.clone(), placed.rect)
+                })
+                .collect();
+            rects.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+            let gaps: Vec<(String, f32)> = rects
+                .windows(2)
+                .filter(|pair| pair[1].1.y >= pair[0].1.y + pair[0].1.h)
+                .map(|pair| (pair[1].0.clone(), pair[1].1.y - (pair[0].1.y + pair[0].1.h)))
+                .collect();
+            for (path, gap) in &gaps {
+                let first = *first_gap.get_or_insert(*gap);
+                assert!(
+                    (gap - first).abs() < 0.5,
+                    "{page}: `{path}` stands {gap} below the card above it, the catalog's \
+                     first gap is {first}"
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked > 40, "only {checked} pages were checked");
+    }
+
+    /// A bubble a page shows mounted at rest (the bubble is the variant)
+    /// stays inside the card that holds it.
+    ///
+    /// An anchored overlay reserves no layout room, on purpose: a live
+    /// tooltip must not shove the page. So a cell that shows one open at
+    /// rest covers whatever lies under it: Content switcher's "List" bubble
+    /// sits on the Disabled heading below, Menu's open menus on the Disabled
+    /// and Sizes cards, Toggletip's bubble on its own helper line. The
+    /// pixels showed it; no frame test looked. The fix is one Petra layout
+    /// change (a container that counts the overlays it mounts at rest), not
+    /// a spacer per page, so the pages wait for it here.
+    #[test]
+    fn every_bubble_shown_at_rest_stays_inside_its_card() {
+        use gorgon_petra::tree::Role;
+        fn overlays(node: &ViewNode, path: &str, out: &mut Vec<String>) {
+            for child in &node.children {
+                let path = format!("{path}/{}", child.key.as_str());
+                if child.semantics.role == Some(Role::Overlay) {
+                    out.push(path);
+                } else {
+                    overlays(child, &path, out);
+                }
+            }
+        }
+        // Pages whose open bubbles still leave their card. Each one is a
+        // known defect, not a licence: the test fails when a listed page
+        // comes clean, so the list only shrinks.
+        const STILL_SPILLING: [&str; 12] = [
+            "Calendar (compound)",
+            "Combobox (compound)",
+            "Command (compound)",
+            "Content switcher",
+            "Context menu",
+            "Menu",
+            "Menu buttons",
+            "Menubar",
+            "Popover",
+            "Selection palette (compound)",
+            "Toggletip",
+            "Tooltip",
+        ];
+        let mut app = Catalog::default();
+        let mut spilling = Vec::new();
+        let mut unexpected = Vec::new();
+        for index in 0..app.roster.len() {
+            app.page = index;
+            if !app.current().is_built() {
+                continue;
+            }
+            let page = app.current().row.component;
+            let column = app.page_body();
+            let frame = frame_of(&mut app);
+            let rect = |path: &str| {
+                let tail = format!("/{path}");
+                frame
+                    .placements
+                    .iter()
+                    .find(|p| p.id.ends_with(&tail))
+                    .map(|p| p.rect)
+            };
+            let mut bad = Vec::new();
+            for card in &column.children {
+                let card_path = format!("page-with-sections/{}", card.key.as_str());
+                let Some(outer) = rect(&card_path) else {
+                    continue;
+                };
+                let mut found = Vec::new();
+                overlays(card, &card_path, &mut found);
+                for path in found {
+                    let Some(r) = rect(&path) else { continue };
+                    let inside = r.x >= outer.x - 0.5
+                        && r.y >= outer.y - 0.5
+                        && r.x + r.w <= outer.x + outer.w + 0.5
+                        && r.y + r.h <= outer.y + outer.h + 0.5;
+                    if !inside {
+                        bad.push(format!("`{path}` at {r:?} leaves {outer:?}"));
+                    }
+                }
+            }
+            if bad.is_empty() {
+                assert!(
+                    !STILL_SPILLING.contains(&page),
+                    "{page} came clean: take it off STILL_SPILLING"
+                );
+            } else if STILL_SPILLING.contains(&page) {
+                spilling.push(page);
+            } else {
+                unexpected.push(format!("{page}: {}", bad.join("; ")));
+            }
+        }
+        assert!(unexpected.is_empty(), "{}", unexpected.join("\n"));
+        assert_eq!(
+            spilling.len(),
+            STILL_SPILLING.len(),
+            "a listed page is not in the catalog: {spilling:?}"
+        );
     }
 
     #[test]

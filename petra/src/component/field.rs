@@ -19,7 +19,8 @@ use super::stack;
 use super::text::text;
 use super::tokens::{
     BORDER_STRONG, BORDER_SUBTLE, ICON_DISABLED, LINK_PRIMARY, SIZE_MD, SPACING_02, SPACING_03,
-    SUPPORT_ERROR, SUPPORT_WARNING, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY, t,
+    SPACING_04, SUPPORT_ERROR, SUPPORT_WARNING, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY,
+    TYPOGRAPHY_BODY, t,
 };
 use crate::geom::{Align, Axis};
 use crate::tree::{
@@ -311,17 +312,36 @@ pub fn field_lg(key: impl Into<Key>, label: impl Into<String>) -> ViewNode {
 /// wrapper: the wrapper is the hull ([`FocusFigure::Hug`]) and the input
 /// says so ([`FocusFigure::HugWell`]), which is Carbon's 2px focus border
 /// on `.cds--text-input--fluid` and not on the `<input>`.
+///
+/// The label sits in a cell padded [`SPACING_04`] on its leading edge: the
+/// column the Input paints its text in (`text_inset_x` in the adapter), so
+/// the label lines up with the value it names. The wrapper takes
+/// [`SPACING_04`] on top, the nearest ramp step to Carbon Fluid's 13 (the
+/// same step [`super::date_picker::date_picker_fluid`] takes). Until
+/// 2026-12-13 the label sat flush on the well's top-left corner, 12 left of
+/// the value and touching the well's top edge.
 pub fn field_fluid(key: impl Into<Key>, label: impl Into<String>) -> ViewNode {
     let label = label.into();
+    let mut cell = stack(
+        "label-cell",
+        Axis::Horizontal,
+        None,
+        vec![muted_label("label", label.clone())],
+    );
+    cell.props.padding = Some(InsetRefs {
+        left: Some(t(SPACING_04)),
+        ..InsetRefs::default()
+    });
     let mut node = stack(
         key,
         Axis::Vertical,
         Some(SPACING_02),
-        vec![
-            muted_label("label", label.clone()),
-            input_field("input", label, 0.0, FieldChrome::Nested),
-        ],
+        vec![cell, input_field("input", label, 0.0, FieldChrome::Nested)],
     );
+    node.props.padding = Some(InsetRefs {
+        top: Some(t(SPACING_04)),
+        ..InsetRefs::default()
+    });
     bind_field_chrome(&mut node.props);
     node.semantics.focus_figure = FocusFigure::Sides;
     node.semantics.focus_shown_on = FocusShownOn::Well;
@@ -990,7 +1010,7 @@ mod tests {
             "wrapper must not steal TextInput"
         );
         assert_carbon_well(&node, "fluid wrapper");
-        let label = child(&node, "label");
+        let label = child(child(&node, "label-cell"), "label");
         assert_eq!(label.kind, NodeKind::Text);
         assert_eq!(label.props.text.as_deref(), Some("Fiber name"));
         assert_eq!(token(label, "foreground"), Some(TEXT_MUTED));
@@ -1002,6 +1022,36 @@ mod tests {
         assert!(
             token(input, "border").is_none() && token(input, "border-bottom").is_none(),
             "fluid chrome lives on the 64-tall wrapper"
+        );
+    }
+
+    /// The fluid label starts where the value starts: the Input paints its
+    /// text `spacing-04` in from its own edge, and the label's cell is
+    /// padded by the same step. It also clears the well's top edge.
+    #[test]
+    fn the_fluid_label_lines_up_with_the_value_it_names() {
+        let frame = crate::component::tests::petrify_lone(field_fluid("name", "Fiber name"));
+        let rect = |tail: &str| {
+            frame
+                .placements
+                .iter()
+                .find(|p| p.id.ends_with(tail))
+                .unwrap_or_else(|| panic!("`{tail}` is not placed"))
+                .rect
+        };
+        let well = rect("/name");
+        let label = rect("/label-cell/label");
+        let input = rect("/name/input");
+        assert_eq!(input.x, well.x, "the Input spans the well");
+        assert_eq!(
+            label.x - input.x,
+            12.0,
+            "the label starts at the Input's text column (spacing-04)"
+        );
+        assert_eq!(
+            label.y - well.y,
+            12.0,
+            "the label clears the well's top edge"
         );
     }
 

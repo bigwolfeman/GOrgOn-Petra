@@ -351,13 +351,19 @@ pub fn pagination_range(
 ) -> ViewNode {
     let page_size = page_size.max(1);
     let (_, range) = derive(page, page_size, total_items);
+    // One line, cut with an ellipsis when the weight column is narrower
+    // than the caption. A wrapping caption broke "1–10 of 50 items" over
+    // three lines inside the bar's pinned height at the lg step, and the
+    // last line ("items") fell off the bar with no sign it was cut.
+    let mut caption = muted("range-text", range);
+    caption.props.wrap = Some(crate::tree::TextWrap::Ellipsis);
     cell(
         key,
         InsetRefs {
             left: Some(t(SPACING_05)),
             ..InsetRefs::default()
         },
-        muted("range-text", range),
+        caption,
     )
 }
 
@@ -942,7 +948,7 @@ mod tests {
         pagination_range,
     };
     use crate::component::icon::{IconMark, IconTone, icon_toned};
-    use crate::component::tests::{assert_fits_parent, petrify_lone};
+    use crate::component::tests::{assert_fits_parent, petrify_lone, petrify_lone_at};
     use crate::component::tokens::{
         BORDER_SUBTLE, LAYER_HOVER, LAYER_SELECTED, SURFACE_RAISED, TYPOGRAPHY_BODY_COMPACT,
         TYPOGRAPHY_HEADING_SM,
@@ -1323,6 +1329,33 @@ mod tests {
             d.x + d.w,
             items.x + items.w,
             "the left group's divider is its trailing edge"
+        );
+    }
+
+    /// The range caption stays one line when the bar is too narrow for
+    /// it: the lg bar's number row and controls take the room, the weight
+    /// column shrinks, and the caption is cut, never wrapped off the bar.
+    #[test]
+    fn a_narrow_bar_cuts_the_range_caption_to_one_line() {
+        let wide = petrify_lone_at(
+            super::pagination_items_lg("pages", 1, 10, 50),
+            Size::new(1600.0, 400.0),
+        );
+        let line = rect_of(&wide, "/range-text").h;
+        let narrow = petrify_lone_at(
+            super::pagination_items_lg("pages", 1, 10, 50),
+            Size::new(760.0, 400.0),
+        );
+        let caption = rect_of(&narrow, "/range-text");
+        let range = rect_of(&narrow, "/bar/range");
+        assert!(
+            caption.w < rect_of(&wide, "/range-text").w,
+            "the test needs a bar too narrow for the caption, got {caption:?}"
+        );
+        assert_eq!(caption.h, line, "the caption is one line, {caption:?}");
+        assert!(
+            caption.x + caption.w <= range.x + range.w + 0.01,
+            "the caption ends inside its column, {caption:?} in {range:?}"
         );
     }
 

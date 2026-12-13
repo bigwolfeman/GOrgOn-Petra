@@ -3189,3 +3189,58 @@ mod compact_size {
         assert_eq!(under.children[0].as_ref(), &regular);
     }
 }
+
+/// `seat_cards` seats the cards in a fill-less grouping the way it seats
+/// the column's own cards, and gives the grouping the column's gap. Before
+/// it, the gallery passed such a grouping to `seat_card`, which took the
+/// grouping for the card: the two sections inside moved a layer step up and
+/// kept the grouping's own, wider gap.
+#[test]
+fn seat_cards_opens_a_grouping_of_cards() {
+    use super::seat_cards;
+    use crate::geom::Axis;
+    use crate::tree::NodeKind;
+
+    let card = |key: &str| {
+        let mut well = text("well", "x");
+        well.props.tokens.insert(
+            "background".into(),
+            TokenName::new("surface.raised").unwrap(),
+        );
+        section(key, key, vec![well])
+    };
+    let grouping = super::kit::stack(
+        "body",
+        Axis::Vertical,
+        Some("spacing-07"),
+        vec![card("one"), card("two")],
+    );
+    let column = super::kit::stack(
+        "page",
+        Axis::Vertical,
+        Some("spacing-05"),
+        vec![grouping, card("three")],
+    );
+    let seated = seat_cards(column);
+    let body = &seated.children[0];
+    assert_eq!(body.kind, NodeKind::Stack);
+    assert_eq!(
+        body.props.spacing.as_ref().map(TokenName::as_str),
+        Some("spacing-05"),
+        "the grouping takes the column's gap"
+    );
+    let fill = |node: &ViewNode| node.props.tokens["background"].as_str().to_owned();
+    let field_fill = |node: &ViewNode| fill(&node.children[1]);
+    for card in [&body.children[0], &body.children[1], &seated.children[1]] {
+        assert_eq!(
+            fill(card),
+            fill(&seated.children[1]),
+            "one tone for every card"
+        );
+        assert_eq!(
+            field_fill(card),
+            field_fill(&seated.children[1]),
+            "and what each card holds is seated the same way"
+        );
+    }
+}

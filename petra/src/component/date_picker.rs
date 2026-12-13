@@ -626,9 +626,35 @@ fn range_fields(
         ..Props::default()
     });
     grid.with_children(vec![
-        closed_field("start", start_label, start, expanded, FieldForm::Default),
-        closed_field("end", end_label, end, expanded, FieldForm::Default),
+        packed(closed_field(
+            "start",
+            start_label,
+            start,
+            expanded,
+            FieldForm::Default,
+        )),
+        packed(closed_field(
+            "end",
+            end_label,
+            end,
+            expanded,
+            FieldForm::Default,
+        )),
     ])
+}
+
+/// A range well, which stands flush against the other one.
+///
+/// A lone well brackets its sides ([`FocusFigure::Sides`]): a bar outside
+/// each side edge, clear of it. In the range the two wells share an edge,
+/// so the start well's right bracket sat on the end well and read as the
+/// end well's left one. [`FocusFigure::Border`] is the library's figure for
+/// a control packed against a neighbour, and Carbon's own for a text input
+/// (`outline-offset: -2px`): it draws inside the well, so each well's focus
+/// stays on that well.
+fn packed(mut well: ViewNode) -> ViewNode {
+    well.semantics.focus_figure = FocusFigure::Border;
+    well
 }
 
 /// Which days of the month [`calendar_surface`] is browsing carry a mark,
@@ -1627,6 +1653,37 @@ mod tests {
             "the helper's glyph is the triangle-with-bang, whose silhouette is \
              what a greyscale reader distinguishes from error's circle-with-slash"
         );
+    }
+
+    /// The two range wells stand flush, so each one's focus figure draws
+    /// inside it. With the lone well's brackets, the start well's right bar
+    /// sat on the end well and read as part of it.
+    #[test]
+    fn a_range_well_keeps_its_focus_inside_itself() {
+        for node in [
+            date_picker_range("r", "Start", "2026-10-05", "End", "2026-10-09"),
+            date_picker_range_showing(
+                "r",
+                "Start",
+                "2026-10-05",
+                "End",
+                "2026-10-09",
+                ["2026-10-05"],
+                Calendar::Compact {
+                    year: 2026,
+                    month: 10,
+                },
+            ),
+        ] {
+            let fields = child(&node, "fields");
+            for well in ["start", "end"] {
+                assert_eq!(
+                    child(fields, well).semantics.focus_figure,
+                    FocusFigure::Border,
+                    "{well}: a packed well wears the contained figure"
+                );
+            }
+        }
     }
 
     /// The closed form is a column whose `field` is the button, the same

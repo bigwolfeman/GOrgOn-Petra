@@ -486,6 +486,7 @@ pub const ENTRIES: &[Entry] = &[
     row!("on_layer", NodeAndDepth, |p| lib::on_layer(p.node, p.depth)),
     row!("padded", NodeAndPadding, |p| lib::padded(p.node, p.padding)),
     row!("seat_card", NodeOnly, |p| lib::seat_card(p.node)),
+    row!("seat_cards", NodeOnly, |p| lib::seat_cards(p.node)),
     row!("code_runs", NodeAndRuns, |p| lib::code_runs(p.node, p.runs)),
     row!("code_snippet_copied", NodeAndCopied, |p| {
         lib::code_snippet_copied(p.node, p.copied)

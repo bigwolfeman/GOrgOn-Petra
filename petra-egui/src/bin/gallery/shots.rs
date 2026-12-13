@@ -1278,6 +1278,11 @@ impl Camera<Catalog> {
         self.settle();
         self.host.app_mut().open(&here);
         self.settle();
+        // The click left the pointer where Radio button's `radio-b` was. On
+        // the page just reopened that spot is some other control, which then
+        // drew its hover fill in every light shot (Modal's "Load state").
+        // Park it on the empty corner of the title row.
+        self.hover_at(self.window[0] - 2.0, 2.0);
         assert!(
             self.mean_luma() > 0.5,
             "{}: the light theme did not take; mean luma is still dark",
@@ -1708,7 +1713,8 @@ mod tests {
         );
     }
 
-    /// Photograph whole every page whose spec 005 sections sit below the fold.
+    /// Photograph whole every page whose spec 005 sections sit below the
+    /// fold, and every page whose Sizes card is a label ladder.
     ///
     /// `every_built_page_rasterizes_to_more_than_one_colour` shoots each page
     /// at the catalog's own 1200×900 window, so a section placed after the
@@ -1744,6 +1750,52 @@ mod tests {
                 "UI shell right panel",
                 "variants",
                 "42-ui-shell-right-panel-whole",
+            ),
+            // The pages whose Sizes card is a `ladder`, so the shared label
+            // column is seen in both themes.
+            ("AI label", "page-with-sections/sizes", "02-ai-label-whole"),
+            ("Button", "page-with-sections/sizes", "04-button-whole"),
+            (
+                "Content switcher",
+                "page-with-sections/sizes",
+                "08-content-switcher-whole",
+            ),
+            (
+                "Data table",
+                "page-with-sections/sizes",
+                "09-data-table-whole",
+            ),
+            (
+                "Menu buttons",
+                "page-with-sections/sizes",
+                "19-menu-buttons-whole",
+            ),
+            (
+                "Pagination",
+                "page-with-sections/sizes",
+                "23-pagination-whole",
+            ),
+            ("Search", "page-with-sections/sizes", "28-search-whole"),
+            (
+                "Structured list",
+                "page-with-sections/sizes",
+                "31-structured-list-whole",
+            ),
+            ("Tabs", "page-with-sections/sizes", "32-tabs-whole"),
+            (
+                "Text input",
+                "page-with-sections/sizes",
+                "34-text-input-whole",
+            ),
+            (
+                "Tree view",
+                "page-with-sections/sizes",
+                "39-tree-view-whole",
+            ),
+            (
+                "UI shell left panel",
+                "page-with-sections/sizes",
+                "41-ui-shell-left-panel-whole",
             ),
         ] {
             let mut cam = Camera::at_window(page, TALL);

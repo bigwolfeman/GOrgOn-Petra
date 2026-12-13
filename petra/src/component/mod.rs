@@ -678,6 +678,79 @@ pub fn seat_card(mut card: ViewNode) -> ViewNode {
     card
 }
 
+/// Seat a column of cards on the ground it stands on: every card gets the
+/// same tone and every pair of cards the same gap.
+///
+/// `column` is a vertical [`NodeKind::Stack`] or a one-track
+/// [`NodeKind::Grid`] whose children are cards. Each card goes through
+/// [`seat_card`]: it keeps its own fill and what it holds moves one step up.
+/// A child with no fill whose own children are all cards is a *grouping*, not
+/// a card. A page body that returns two sections in a column of its own is
+/// the case. The walk opens a grouping: its cards are seated one by one and
+/// it takes the column's gap, so it draws as if its cards were the column's
+/// own.
+///
+/// [`seat_card`] on a grouping is the wrong call, and the gallery made it
+/// until 2026-12-13. It treated the fill-less grouping as the card, so the
+/// two sections inside moved one step up and drew lighter than the cards
+/// beside them, and their gap was the grouping's own (32 against the
+/// column's 12).
+///
+/// A child that is neither a card nor a grouping (bare text, a control on
+/// the ground) goes through [`seat_card`] too, which is what it got before.
+#[must_use]
+pub fn seat_cards(mut column: ViewNode) -> ViewNode {
+    let gap = gap_of(&column);
+    column.children = column
+        .children
+        .into_iter()
+        .map(|child| Arc::new(seat_grouped(ViewNode::clone(&child), gap.as_ref())))
+        .collect();
+    column
+}
+
+/// One child of [`seat_cards`]'s column: a grouping is opened and given
+/// `gap`; anything else is a card.
+fn seat_grouped(mut node: ViewNode, gap: Option<&TokenName>) -> ViewNode {
+    if !is_grouping(&node) {
+        return seat_card(node);
+    }
+    match node.kind {
+        NodeKind::Stack => node.props.spacing = gap.cloned(),
+        _ => node.props.row_spacing = gap.cloned(),
+    }
+    node.children = node
+        .children
+        .into_iter()
+        .map(|child| Arc::new(seat_grouped(ViewNode::clone(&child), gap)))
+        .collect();
+    node
+}
+
+/// The gap a vertical column puts between its children, by kind.
+fn gap_of(column: &ViewNode) -> Option<TokenName> {
+    match column.kind {
+        NodeKind::Stack => column.props.spacing.clone(),
+        _ => column.props.row_spacing.clone(),
+    }
+}
+
+/// A fill-less vertical column whose children are all cards or groupings.
+fn is_grouping(node: &ViewNode) -> bool {
+    let vertical = match node.kind {
+        NodeKind::Stack => node.props.axis == Some(crate::geom::Axis::Vertical),
+        NodeKind::Grid => node.props.columns.len() <= 1,
+        _ => false,
+    };
+    vertical
+        && !node.props.tokens.contains_key("background")
+        && !node.children.is_empty()
+        && node
+            .children
+            .iter()
+            .all(|child| child.props.tokens.contains_key("background") || is_grouping(child))
+}
+
 /// [`seat_card`]'s walk: children first (they carry fills of their own), then
 /// the node. Recursive so a nested surface that binds a layer fill moves with
 /// its parent instead of staying behind one layer down.
