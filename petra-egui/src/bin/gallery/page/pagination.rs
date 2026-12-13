@@ -176,111 +176,62 @@ impl Page for Pagination {
             pagination_prev_next_lg, pagination_prev_next_sm, pagination_sm, text,
         };
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        pagination_sm("size-pg-sm", 2, 5),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    pagination_sm("size-pg-sm", 2, 5),
                 ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        pagination("size-pg-md", 2, 5),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    pagination("size-pg-md", 2, 5),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        pagination_lg("size-pg-lg", 2, 5),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    pagination_lg("size-pg-lg", 2, 5),
                 ),
                 // The sized pieces are built steps of their own (the sm and
                 // lg bars above compose them): one cell per row so each wide
                 // piece gets the card's cell share (FR-025).
-                row(
-                    "size-items-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-items-sm-label", "items sm · 32"),
-                        pagination_items_sm("size-items-sm-cell", 1, 10, 50),
-                    ],
+                (
+                    text("size-items-sm-label", "items sm · 32"),
+                    pagination_items_sm("size-items-sm-cell", 1, 10, 50),
                 ),
-                row(
-                    "size-items-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-items-lg-label", "items lg · 48"),
-                        pagination_items_lg("size-items-lg-cell", 1, 10, 50),
-                    ],
+                (
+                    text("size-items-lg-label", "items lg · 48"),
+                    pagination_items_lg("size-items-lg-cell", 1, 10, 50),
                 ),
-                row(
-                    "size-numbers-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-numbers-sm-label", "numbers sm · 32"),
-                        pagination_numbers_sm("size-numbers-sm-cell", 1, 5),
-                    ],
+                (
+                    text("size-numbers-sm-label", "numbers sm · 32"),
+                    pagination_numbers_sm("size-numbers-sm-cell", 1, 5),
                 ),
-                row(
-                    "size-numbers-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-numbers-lg-label", "numbers lg · 48"),
-                        pagination_numbers_lg("size-numbers-lg-cell", 1, 5),
-                    ],
+                (
+                    text("size-numbers-lg-label", "numbers lg · 48"),
+                    pagination_numbers_lg("size-numbers-lg-cell", 1, 5),
                 ),
-                row(
-                    "size-nav-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-nav-sm-label", "prev-next sm · 32"),
-                        pagination_prev_next_sm("size-nav-sm-cell", 1, 5),
-                    ],
+                (
+                    text("size-nav-sm-label", "prev-next sm · 32"),
+                    pagination_prev_next_sm("size-nav-sm-cell", 1, 5),
                 ),
-                row(
-                    "size-nav-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-nav-lg-label", "prev-next lg · 48"),
-                        pagination_prev_next_lg("size-nav-lg-cell", 1, 5),
-                    ],
+                (
+                    text("size-nav-lg-label", "prev-next lg · 48"),
+                    pagination_prev_next_lg("size-nav-lg-cell", 1, 5),
                 ),
                 // The second variant's own three steps (spec 008 T045),
                 // page 5 of 20 so both collapsed runs show at rest.
-                row(
-                    "size-navvar-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-navvar-sm-label", "nav-variant sm · 32"),
-                        pagination_nav_sm("size-navvar-sm-cell", 5, NAV_PAGES),
-                    ],
+                (
+                    text("size-navvar-sm-label", "nav-variant sm · 32"),
+                    pagination_nav_sm("size-navvar-sm-cell", 5, NAV_PAGES),
                 ),
-                row(
-                    "size-navvar-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-navvar-md-label", "nav-variant md · 40"),
-                        pagination_nav("size-navvar-md-cell", 5, NAV_PAGES),
-                    ],
+                (
+                    text("size-navvar-md-label", "nav-variant md · 40"),
+                    pagination_nav("size-navvar-md-cell", 5, NAV_PAGES),
                 ),
-                row(
-                    "size-navvar-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-navvar-lg-label", "nav-variant lg · 48"),
-                        pagination_nav_lg("size-navvar-lg-cell", 5, NAV_PAGES),
-                    ],
+                (
+                    text("size-navvar-lg-label", "nav-variant lg · 48"),
+                    pagination_nav_lg("size-navvar-lg-cell", 5, NAV_PAGES),
                 ),
             ],
         )]

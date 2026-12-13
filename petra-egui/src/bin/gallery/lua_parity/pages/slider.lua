@@ -10,11 +10,15 @@
 --           heading("range-title", "Two-handle range"),
 --           slider_range(RANGE, "Temperature", self.range.0, self.range.1),
 --           heading("no-num-title", "Without a number input"),
---           slider_without_number_input("no-num", "Volume", 0.4),
+--           slider_without_number_input(NO_NUMBER, "Volume", 0.4, self.tip_open(NO_NUMBER)),
 --           heading("custom-title", "With custom value"),
---           slider_with_custom_value("custom", "Volume", 0.4, &["Low", "Medium", "High"]),
+--           slider_with_custom_value(CUSTOM, "Volume", 0.4, &["Low", "Medium", "High"],
+--               self.tip_open(CUSTOM)),
 --       ],
 --   )])
+--
+-- Both value tips are shut at rest (no handle hovered or focused), so
+-- `open` is left out and takes the registry's default, `false`.
 --
 -- The range cell is manifest row 436, the two-handle Range variant, at the
 -- page's default (0.2, 0.8). `slider_range` takes normalised values: the

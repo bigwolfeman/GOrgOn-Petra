@@ -201,111 +201,74 @@ impl Page for DataTable {
             data_table_toolbar_menu_sm, data_table_toolbar_sm, search, search_sm, text,
         };
 
-        use super::common::{column, row, sp};
+        use super::common::ladder;
         let cells = || vec![text("name", "Row"), text("kind", "retry")];
-        vec![column(
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-xs",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-xs-label", "xs · 24"),
-                        data_table_row_xs("size-dt-xs", cells(), false),
-                    ],
+                (
+                    text("size-xs-label", "xs · 24"),
+                    data_table_row_xs("size-dt-xs", cells(), false),
                 ),
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        data_table_row_sm("size-dt-sm", cells(), false),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    data_table_row_sm("size-dt-sm", cells(), false),
                 ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        data_table_row("size-dt-md", cells(), false),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    data_table_row("size-dt-md", cells(), false),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        data_table_row_lg("size-dt-lg", cells(), false),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    data_table_row_lg("size-dt-lg", cells(), false),
                 ),
-                row(
-                    "size-xl",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-xl-label", "xl · 64"),
-                        data_table_row_xl("size-dt-xl", cells(), false),
-                    ],
+                (
+                    text("size-xl-label", "xl · 64"),
+                    data_table_row_xl("size-dt-xl", cells(), false),
                 ),
-                row(
-                    "size-toolbar-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-toolbar-lg-label", "toolbar-large · 48"),
-                        data_table_toolbar(
-                            "size-toolbar-large",
-                            search("size-search-lg", "Filter"),
-                            vec![data_table_toolbar_menu(
-                                "size-menu-lg",
-                                "Columns",
-                                false,
-                                vec![],
-                            )],
-                        ),
-                    ],
+                (
+                    text("size-toolbar-lg-label", "toolbar-large · 48"),
+                    data_table_toolbar(
+                        "size-toolbar-large",
+                        search("size-search-lg", "Filter"),
+                        vec![data_table_toolbar_menu(
+                            "size-menu-lg",
+                            "Columns",
+                            false,
+                            vec![],
+                        )],
+                    ),
                 ),
-                row(
-                    "size-toolbar-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-toolbar-sm-label", "toolbar-small · 32"),
-                        data_table_toolbar_sm(
-                            "size-toolbar-small",
-                            search_sm("size-search-sm", "Filter"),
-                            vec![data_table_toolbar_menu_sm(
-                                "size-menu-sm",
-                                "Columns",
-                                false,
-                                vec![],
-                            )],
-                        ),
-                    ],
+                (
+                    text("size-toolbar-sm-label", "toolbar-small · 32"),
+                    data_table_toolbar_sm(
+                        "size-toolbar-small",
+                        search_sm("size-search-sm", "Filter"),
+                        vec![data_table_toolbar_menu_sm(
+                            "size-menu-sm",
+                            "Columns",
+                            false,
+                            vec![],
+                        )],
+                    ),
                 ),
-                row(
-                    "size-batch-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-batch-lg-label", "batch-action-bar-large · 48"),
-                        data_table_batch_bar(
-                            "size-batch-large",
-                            2,
-                            data_table_batch_cancel("size-cancel-lg"),
-                            vec![data_table_batch_action("size-action-lg", "Delete")],
-                        ),
-                    ],
+                (
+                    text("size-batch-lg-label", "batch-action-bar-large · 48"),
+                    data_table_batch_bar(
+                        "size-batch-large",
+                        2,
+                        data_table_batch_cancel("size-cancel-lg"),
+                        vec![data_table_batch_action("size-action-lg", "Delete")],
+                    ),
                 ),
-                row(
-                    "size-batch-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-batch-sm-label", "batch-action-bar-small · 32"),
-                        data_table_batch_bar_sm(
-                            "size-batch-small",
-                            2,
-                            data_table_batch_cancel("size-cancel-sm"),
-                            vec![data_table_batch_action("size-action-sm", "Delete")],
-                        ),
-                    ],
+                (
+                    text("size-batch-sm-label", "batch-action-bar-small · 32"),
+                    data_table_batch_bar_sm(
+                        "size-batch-small",
+                        2,
+                        data_table_batch_cancel("size-cancel-sm"),
+                        vec![data_table_batch_action("size-action-sm", "Delete")],
+                    ),
                 ),
             ],
         )]

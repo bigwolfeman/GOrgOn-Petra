@@ -116,26 +116,17 @@ impl Page for TreeView {
     fn sizes(&self) -> Vec<ViewNode> {
         use gorgon_petra::component::{text, tree_item, tree_item_xs};
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-xs",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-xs-label", "xs · 24"),
-                        tree_item_xs("size-tree-xs", "Node", true, true, vec![]),
-                    ],
+                (
+                    text("size-xs-label", "xs · 24"),
+                    tree_item_xs("size-tree-xs", "Node", true, true, vec![]),
                 ),
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        tree_item("size-tree-sm", "Node", true, true, vec![]),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    tree_item("size-tree-sm", "Node", true, true, vec![]),
                 ),
             ],
         )]

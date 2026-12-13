@@ -12,6 +12,12 @@ use super::Page;
 use super::common::{body, path_has, sp};
 
 const VOLUME: &str = "vol";
+/// The without-number-input cell's key (register row 437).
+const NO_NUMBER: &str = "no-num";
+/// The custom-value cell's key (register row 438).
+const CUSTOM: &str = "custom";
+/// The handle inside a slider, the node a value tip hangs from.
+const HANDLE: &str = "handle";
 /// The two-handle range cell's key.
 const RANGE: &str = "range";
 /// The paired number input's key inside `slider`.
@@ -51,6 +57,11 @@ pub struct Slider {
     /// cleared by the gesture's end: the range twin of `dragging`, holding
     /// *which* of two thumbs the capture belongs to.
     range_grab: Option<RangeThumb>,
+    /// Which tip cell's handle the pointer is on: [`NO_NUMBER`],
+    /// [`CUSTOM`], or neither.
+    tip_hovered: Option<&'static str>,
+    /// Which tip cell's handle holds keyboard focus.
+    tip_focused: Option<&'static str>,
 }
 
 impl Default for Slider {
@@ -61,8 +72,20 @@ impl Default for Slider {
             dragging: false,
             range: (0.2, 0.8),
             range_grab: None,
+            tip_hovered: None,
+            tip_focused: None,
         }
     }
+}
+
+/// The tip cell whose handle `node` names, if any.
+fn tip_cell_of(node: &str) -> Option<&'static str> {
+    if !path_has(node, HANDLE) {
+        return None;
+    }
+    [NO_NUMBER, CUSTOM]
+        .into_iter()
+        .find(|cell| path_has(node, cell))
 }
 
 impl Slider {
@@ -98,6 +121,14 @@ impl Slider {
             }
             _ => false,
         }
+    }
+
+    /// Whether `cell`'s value tip is showing. Carbon shows it while the
+    /// handle is hovered or focused (slice-e:53, "shown on hover, focus,
+    /// and active"); two reasons and not one, as row 38's Tooltip page
+    /// keeps them, because they leave separately.
+    fn tip_open(&self, cell: &str) -> bool {
+        self.tip_hovered == Some(cell) || self.tip_focused == Some(cell)
     }
 
     fn set_from_pointer(&mut self, value: f32) {
@@ -203,13 +234,18 @@ impl Page for Slider {
                     // Register row 437: the well is gone and the value rides
                     // a tooltip over the handle (slice-e: "replaces the input
                     // with a Tooltip shown on hover, focus, and active").
-                    // The bubble is mounted open — the variant cell's shown
-                    // state — as tooltip_definition's cell mounts its own.
-                    slider_without_number_input("no-num", "Volume", 0.4),
+                    // Shut at rest; `gesture` and `focused` open it.
+                    slider_without_number_input(NO_NUMBER, "Volume", 0.4, self.tip_open(NO_NUMBER)),
                     heading("custom-title", "With custom value"),
                     // Register row 438: the same tip reading bucket labels
                     // instead of the raw number.
-                    slider_with_custom_value("custom", "Volume", 0.4, &["Low", "Medium", "High"]),
+                    slider_with_custom_value(
+                        CUSTOM,
+                        "Volume",
+                        0.4,
+                        &["Low", "Medium", "High"],
+                        self.tip_open(CUSTOM),
+                    ),
                 ],
             )],
         )
@@ -249,7 +285,18 @@ impl Page for Slider {
     /// every move and the release while it is open follow the pointer; the
     /// gesture's end closes it. A move with no drag open — a hover — is
     /// news the page does not act on, whatever node it names.
+    ///
+    /// A move also says which tip cell's handle the pointer is on, the way
+    /// row 38's Tooltip page learns its trigger is hovered: a move that
+    /// routed to a tip handle opens that tip, and one that routed anywhere
+    /// else, or nowhere, or a pointer-exit, shuts it. That half consumes
+    /// nothing.
     fn gesture(&mut self, event: &InputEvent, node: &str, frame: &PetrifiedFrame) -> bool {
+        match event {
+            InputEvent::PointerMoved { .. } => self.tip_hovered = tip_cell_of(node),
+            InputEvent::PointerLeft => self.tip_hovered = None,
+            _ => {}
+        }
         if path_has(node, RANGE) {
             return self.range_gesture(event, node, frame);
         }
@@ -286,11 +333,17 @@ impl Page for Slider {
             _ => false,
         }
     }
+
+    /// Focus on a tip cell's handle opens that tip; focus anywhere else,
+    /// or nowhere, drops the focus reason for it.
+    fn focused(&mut self, node: Option<&str>) {
+        self.tip_focused = node.and_then(tip_cell_of);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Slider, VOLUME};
+    use super::{CUSTOM, NO_NUMBER, Slider, VOLUME};
     use crate::page::Page;
     use crate::page::common::find;
     use gorgon_petra::frame::{PetrifiedFrame, TransitionActivity, Viewport, petrify};
@@ -597,5 +650,66 @@ mod tests {
             find(range, "handle-high").is_some(),
             "the high handle is in the cell"
         );
+    }
+
+    /// Register rows 437/438: the value tips are shut at rest, a move onto
+    /// a handle opens that cell's tip and no other, a move off shuts it,
+    /// and focus opens it independently of the pointer.
+    #[test]
+    fn a_value_tip_shows_on_hover_and_focus_and_is_shut_at_rest() {
+        let tip = |page: &Slider, cell: &str| {
+            find(
+                find(&page.body(), cell).expect("the cell is on the page"),
+                "value-tip",
+            )
+            .is_some()
+        };
+        let moved = |page: &mut Slider, node: &str| {
+            let (frame, ..) = placed(page);
+            let event = InputEvent::PointerMoved {
+                pos: Point::new(0.0, 0.0),
+            };
+            page.gesture(&event, node, &frame);
+        };
+        let mut page = Slider::default();
+        assert!(
+            !tip(&page, NO_NUMBER) && !tip(&page, CUSTOM),
+            "a tip is open at rest"
+        );
+
+        let handle = "/page/slid/custom/row/rail/handle-cell/handle";
+        moved(&mut page, handle);
+        assert!(
+            tip(&page, CUSTOM),
+            "hovering the handle did not open its tip"
+        );
+        assert!(
+            !tip(&page, NO_NUMBER),
+            "hovering one handle opened the other tip"
+        );
+        moved(&mut page, "/page/slid/custom/label");
+        assert!(
+            !tip(&page, CUSTOM),
+            "moving off the handle left the tip open"
+        );
+        moved(&mut page, handle);
+        moved(&mut page, "");
+        assert!(
+            !tip(&page, CUSTOM),
+            "a move that routed nowhere left the tip open"
+        );
+
+        page.focused(Some("/page/slid/no-num/row/rail/handle-cell/handle"));
+        assert!(
+            tip(&page, NO_NUMBER),
+            "focus on the handle did not open its tip"
+        );
+        moved(&mut page, "");
+        assert!(
+            tip(&page, NO_NUMBER),
+            "the pointer leaving shut a focused tip"
+        );
+        page.focused(None);
+        assert!(!tip(&page, NO_NUMBER), "losing focus left the tip open");
     }
 }

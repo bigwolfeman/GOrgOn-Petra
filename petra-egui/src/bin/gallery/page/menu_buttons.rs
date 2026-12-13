@@ -39,18 +39,13 @@ impl Page for MenuButtons {
             text,
         };
 
-        use super::common::{column, row, sp};
-        // One labelled step row: `label` beside `cell`.
+        use super::common::ladder;
+        // One labelled step: `label` beside `cell`.
         let step = |key: &str, label: &str, cell: ViewNode| {
-            row(
-                &format!("size-{key}"),
-                sp("spacing-03"),
-                vec![text(format!("size-{key}-label"), label), cell],
-            )
+            (text(format!("size-{key}-label"), label), cell)
         };
-        vec![column(
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
                 step(
                     "xs",

@@ -101,18 +101,50 @@ const _: () = assert!(MAX_INLINE == 208.0);
 const INTERACTIVE: &[Interaction] = &[Interaction::Focus, Interaction::Click, Interaction::Hover];
 
 /// Read-only tag, Carbon md (24). Not interactive.
+///
+/// Painted [`DEFAULT_COLOR`], Carbon's untyped tag, so the pill reads on a
+/// card as well as on the page ground.
 pub fn tag(key: impl Into<Key>, label: impl Into<String>) -> ViewNode {
-    read_only_tag(key, label, HEIGHT_MD, SPACING_03)
+    default_painted(
+        read_only_tag(key, label, HEIGHT_MD, SPACING_03),
+        TagForm::ReadOnly,
+    )
 }
 
 /// Carbon sm (18).
 pub fn tag_sm(key: impl Into<Key>, label: impl Into<String>) -> ViewNode {
-    read_only_tag(key, label, HEIGHT_SM, SPACING_03)
+    default_painted(
+        read_only_tag(key, label, HEIGHT_SM, SPACING_03),
+        TagForm::ReadOnly,
+    )
 }
 
 /// Carbon lg (32).
 pub fn tag_lg(key: impl Into<Key>, label: impl Into<String>) -> ViewNode {
-    read_only_tag(key, label, HEIGHT_LG, SPACING_04)
+    default_painted(
+        read_only_tag(key, label, HEIGHT_LG, SPACING_04),
+        TagForm::ReadOnly,
+    )
+}
+
+/// The colour a tag wears when its caller names none: Carbon's untyped
+/// `.cds--tag`, whose base rule is `tag-theme($tag-background-gray,
+/// $tag-color-gray, $tag-hover-gray)`.
+///
+/// It was [`SURFACE_RAISED`], the shell's own fill. On a card that token
+/// re-seats to the card's tone, so a read-only or dismissible tag on any
+/// card drew no pill at all, only its words: the gallery's Tag page showed
+/// "Read only" and "Filter" as bare text in the dark theme. The gray hue is
+/// a component token that no surface re-seats, so the pill stays a pill on
+/// every layer. Selectable and operational tags keep their own fills;
+/// their border already marks the edge.
+const DEFAULT_COLOR: TagColor = TagColor::Gray;
+
+/// Paint `node` in [`DEFAULT_COLOR`] as `form`. [`paint_tag`] without the
+/// blank-label refusal [`tag_colored`] adds: an uncoloured tag has always
+/// accepted any label, and a default must not start panicking on one.
+fn default_painted(node: ViewNode, form: TagForm) -> ViewNode {
+    paint_tag(node, DEFAULT_COLOR, form)
 }
 
 /// A count, as an editor's badge: `count` in the label type on a pill one
@@ -139,7 +171,10 @@ pub fn tag_count(key: impl Into<Key>, count: usize) -> ViewNode {
 /// No `border`: slice-e's anatomy line names dismissible tags explicitly
 /// among the variants that do *not* draw one — see [`shell`]'s own doc.
 pub fn dismissible_tag(key: impl Into<Key>, label: impl Into<String>) -> ViewNode {
-    dismissible_sized(key, label.into(), TagSize::Md)
+    default_painted(
+        dismissible_sized(key, label.into(), TagSize::Md),
+        TagForm::Dismissible,
+    )
 }
 
 fn dismissible_sized(key: impl Into<Key>, label: String, size: TagSize) -> ViewNode {
@@ -462,7 +497,7 @@ fn ink_part(mut part: ViewNode, ink: &'static str) -> ViewNode {
 
 /// Read-only tag with a leading avatar child.
 ///
-/// The pill is the same shell as [`tag`]: md height, [`CornerRole::Pill`]
+/// The pill is the same shell as [`tag`], in the same [`DEFAULT_COLOR`]: md height, [`CornerRole::Pill`]
 /// via [`corner_for`], no border, no interactions. The avatar is a
 /// [`ViewNode`] so this file does not import `avatar.rs` (T008 is a sibling
 /// and a cycle here would be a split error). Its key is the caller's; do
@@ -473,13 +508,16 @@ pub fn tag_with_avatar(
     avatar: ViewNode,
 ) -> ViewNode {
     let label = label.into();
-    shell(
-        key,
-        HEIGHT_MD,
-        SPACING_03,
-        vec![avatar, title_text("label", label)],
-        false,
-        false,
+    default_painted(
+        shell(
+            key,
+            HEIGHT_MD,
+            SPACING_03,
+            vec![avatar, title_text("label", label)],
+            false,
+            false,
+        ),
+        TagForm::ReadOnly,
     )
 }
 
@@ -605,15 +643,15 @@ mod tests {
     };
     use crate::component::tests::{assert_fits_parent, petrify_lone};
     use crate::component::tokens::{
-        BORDER_STRONG, ICON_PRIMARY, LAYER_HOVER, LAYER_SELECTED, SILHOUETTE_TRIANGLE,
-        SURFACE_RAISED,
+        BORDER_STRONG, ICON_PRIMARY, LAYER_SELECTED, SILHOUETTE_TRIANGLE, SURFACE_RAISED,
     };
     use crate::token::ThemeId;
     use crate::token::shipped::shipped;
 
     use crate::testing::inks;
     use crate::token::{
-        ColorValue, CornerRole, StatusShape, StatusToken, Theme, TokenName, TokenValue, corner_for,
+        ColorValue, CornerRole, StatusShape, StatusToken, TagHue, Theme, TokenName, TokenValue,
+        corner_for,
     };
     use crate::tree::{Interaction, Role, ViewNode};
 
@@ -660,7 +698,11 @@ mod tests {
             token(&node, "radius"),
             Some(corner_for(CornerRole::Pill, HEIGHT_MD))
         );
-        assert_eq!(token(&node, "background"), Some(SURFACE_RAISED));
+        assert_eq!(
+            token(&node, "background"),
+            Some(TagHue::Gray.background()),
+            "an untyped tag is Carbon's gray tag"
+        );
         assert_eq!(
             token(&node, "border"),
             None,
@@ -718,9 +760,10 @@ mod tests {
         );
         assert_eq!(
             token(&node, "background@hover"),
-            Some(LAYER_HOVER),
+            Some(TagHue::Gray.hover()),
             "dismissible tags still get hover (slice-e States: \"enabled, \
-             hover, focus, on-click, disabled, skeleton\"), just not the edge"
+             hover, focus, on-click, disabled, skeleton\"), just not the edge, \
+             and an untyped one takes its gray's own hover step"
         );
     }
 
@@ -759,33 +802,42 @@ mod tests {
         );
     }
 
+    /// A tag whose caller names no colour wears Carbon's untyped tag, the
+    /// gray hue, and no other: no constructor picks a hue of its own.
+    /// Selectable and status tags take no tag hue at all.
     #[test]
-    fn tag_does_not_invent_colour_tokens() {
-        let nodes = [
-            tag("env", "prod"),
-            tag_sm("env", "prod"),
-            tag_lg("env", "prod"),
-            dismissible_tag("env", "prod"),
-            selectable_tag("env", "prod", true),
-            tag_with_avatar("who", "Ada", text("avatar", "A")),
-            tag_status("health", &ok_status()),
+    fn an_uncoloured_tag_wears_only_carbons_untyped_gray() {
+        let gray = [
+            TagHue::Gray.background(),
+            TagHue::Gray.ink(),
+            TagHue::Gray.hover(),
         ];
-        for node in nodes {
-            assert_no_invented_hues(&node);
+        for (node, allowed) in [
+            (tag("env", "prod"), &gray[..]),
+            (tag_sm("env", "prod"), &gray[..]),
+            (tag_lg("env", "prod"), &gray[..]),
+            (dismissible_tag("env", "prod"), &gray[..]),
+            (
+                tag_with_avatar("who", "Ada", text("avatar", "A")),
+                &gray[..],
+            ),
+            (selectable_tag("env", "prod", true), &[][..]),
+            (tag_status("health", &ok_status()), &[][..]),
+        ] {
+            assert_only_hues(&node, allowed);
         }
     }
 
-    fn assert_no_invented_hues(node: &ViewNode) {
+    fn assert_only_hues(node: &ViewNode, allowed: &[&str]) {
         for (slot, name) in &node.props.tokens {
             assert!(
-                !name.as_str().contains("red")
-                    && !name.as_str().contains("magenta")
-                    && !name.as_str().contains("tag-background"),
-                "skipped the 10-colour set, found {slot}={name}"
+                !name.as_str().starts_with("tag-") || allowed.contains(&name.as_str()),
+                "{}: {slot}={name} is a tag hue this constructor was not given",
+                node.key.as_str()
             );
         }
         for child in &node.children {
-            assert_no_invented_hues(child);
+            assert_only_hues(child, allowed);
         }
     }
 
@@ -799,7 +851,7 @@ mod tests {
             token(&node, "radius"),
             Some(corner_for(CornerRole::Pill, HEIGHT_MD))
         );
-        assert_eq!(token(&node, "background"), Some(SURFACE_RAISED));
+        assert_eq!(token(&node, "background"), Some(TagHue::Gray.background()));
         assert_eq!(
             token(&node, "border"),
             None,
@@ -1118,6 +1170,46 @@ mod tests {
         );
     }
 
+    /// The disabled fill is Carbon's `$layer`, which is contextual: one step
+    /// above whatever the tag sits on. A re-seat has to move it even though
+    /// the resting fill is a hue it leaves alone. Until 2026-12-13
+    /// `on_layer` returned a hue-filled node whole, and a disabled tag on a
+    /// card drew the card's own tone: no pill at all.
+    #[test]
+    fn a_disabled_tag_clears_the_card_it_is_seated_on() {
+        use crate::component::on_layer;
+        use crate::component::tokens::SURFACE_LAYER_TWO;
+        use crate::token::LAYER_TOKENS;
+
+        for (label, node) in [
+            ("dismissible", dismissible_tag("env", "prod")),
+            (
+                "blue",
+                tag_colored(
+                    "t",
+                    "Owner",
+                    TagColor::Blue,
+                    TagSize::Md,
+                    TagForm::Dismissible,
+                ),
+            ),
+        ] {
+            let resting = token(&node, "background").map(str::to_owned);
+            let seated = on_layer(node, 1);
+            assert_eq!(
+                token(&seated, "background").map(str::to_owned),
+                resting,
+                "{label}: the hue at rest is not a layer and stays put"
+            );
+            assert_eq!(
+                token(&seated, "background@disabled"),
+                Some(SURFACE_LAYER_TWO),
+                "{label}: on a card (`{}`) the disabled pill is one step up",
+                LAYER_TOKENS[1]
+            );
+        }
+    }
+
     #[test]
     #[should_panic(expected = "a coloured tag needs a label")]
     fn a_colored_tag_without_words_is_refused() {
@@ -1145,6 +1237,54 @@ mod tests {
                 TagForm::Operational
             )
         );
+    }
+
+    /// An untyped tag is a pill on every layer a card can be, in both
+    /// themes.
+    ///
+    /// Its fill was `surface.raised`. A card is one layer step above its
+    /// ground, and `on_layer` moves a `surface.*` fill up by the same step,
+    /// so pill and card always resolved to one colour: the gallery's Tag
+    /// page drew "Read only", "Filter" and the Sizes row as bare words in
+    /// the dark theme. Read through `on_layer` at every depth, because that
+    /// re-seat is what carried the old fill onto the card's tone.
+    #[test]
+    fn an_untyped_tag_reads_as_a_pill_on_every_layer() {
+        use crate::component::on_layer;
+        use crate::component::tokens::{SURFACE_BASE, SURFACE_LAYER_THREE, SURFACE_LAYER_TWO};
+
+        let grounds = [
+            SURFACE_BASE,
+            SURFACE_RAISED,
+            SURFACE_LAYER_TWO,
+            SURFACE_LAYER_THREE,
+        ];
+        for theme in [crate::token::light(), crate::token::dark()] {
+            for (label, node) in [
+                ("read-only", tag("env", "prod")),
+                ("read-only sm", tag_sm("env", "prod")),
+                ("read-only lg", tag_lg("env", "prod")),
+                ("dismissible", dismissible_tag("env", "prod")),
+                (
+                    "with-avatar",
+                    tag_with_avatar("env", "Ada", text("avatar", "A")),
+                ),
+            ] {
+                for depth in 0..grounds.len() {
+                    let seated = on_layer(node.clone(), depth);
+                    let fill_name = token(&seated, "background").expect("the pill binds a fill");
+                    let fill = color(&theme, fill_name);
+                    for ground in grounds {
+                        assert_ne!(
+                            fill,
+                            color(&theme, ground),
+                            "{label} at depth {depth}: the pill fill `{fill_name}` is the \
+                             same colour as `{ground}`, so on that card it draws no pill"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

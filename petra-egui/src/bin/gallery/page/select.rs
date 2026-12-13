@@ -67,34 +67,21 @@ impl Page for Select {
     fn sizes(&self) -> Vec<ViewNode> {
         use gorgon_petra::component::{select_lg, select_sm, text};
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        select_sm("size-select-sm", "Label", "Option"),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    select_sm("size-select-sm", "Label", "Option"),
                 ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        select("size-select-md", "Label", "Option"),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    select("size-select-md", "Label", "Option"),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        select_lg("size-select-lg", "Label", "Option"),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    select_lg("size-select-lg", "Label", "Option"),
                 ),
             ],
         )]

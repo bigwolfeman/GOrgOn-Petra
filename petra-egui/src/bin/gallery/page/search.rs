@@ -65,34 +65,21 @@ impl Page for Search {
     fn sizes(&self) -> Vec<ViewNode> {
         use gorgon_petra::component::{search_lg, search_sm, text};
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        search_sm("size-search-sm", "Search"),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    search_sm("size-search-sm", "Search"),
                 ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        search("size-search-md", "Search"),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    search("size-search-md", "Search"),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        search_lg("size-search-lg", "Search"),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    search_lg("size-search-lg", "Search"),
                 ),
             ],
         )]

@@ -469,9 +469,12 @@ impl Catalog {
     /// The re-seat walk is `component::seat_card` now, shared with the Lua
     /// chrome mirror through the registry
     /// (`.agents/notes/implemented/architecture/2026-09-18-the-gallery-chrome-reaches-lua.md`).
-    /// The state cells sit *beside* the card rather than inside it and are
-    /// never re-seated: each is its own top-level section, a card at the same
-    /// depth the page body is. Variants (spec 005 T112) come first, the
+    /// The state cells sit *beside* the card rather than inside it: each is
+    /// its own top-level section, a card at the same depth the page body is,
+    /// and each is re-seated against its own card the way the body is. They
+    /// were not until 2026-12-13, so a `surface.raised` fill in a state cell
+    /// resolved to its card's own tone: the right panel's Variants cell and
+    /// every disabled tag drew no edge against the card they sat on. Variants (spec 005 T112) come first, the
     /// forms the body has no room for; then Disabled, Warning, Skeleton
     /// and Sizes last: the disabled state is a state of the component the
     /// page displays, a warning is a validation state of the live one
@@ -482,42 +485,42 @@ impl Catalog {
         let mut sections = vec![seat_card(self.page_body_raw())];
         let cells = self.variant_cells();
         if !cells.is_empty() {
-            sections.push(section(
+            sections.push(seat_card(section(
                 "variants",
                 "Variants",
                 vec![body("variants-body", sp("spacing.md"), cells)],
-            ));
+            )));
         }
         let cells = self.disabled_cells();
         if !cells.is_empty() {
-            sections.push(section(
+            sections.push(seat_card(section(
                 "disabled",
                 "Disabled",
                 vec![body("disabled-body", sp("spacing.md"), cells)],
-            ));
+            )));
         }
         let cells = self.warning_cells();
         if !cells.is_empty() {
-            sections.push(section(
+            sections.push(seat_card(section(
                 "warning",
                 "Warning",
                 vec![body("warning-body", sp("spacing.md"), cells)],
-            ));
+            )));
         }
         if let Some(cell) = self.skeleton_cell() {
-            sections.push(section(
+            sections.push(seat_card(section(
                 "skeleton",
                 "Skeleton",
                 vec![body("skeleton-body", sp("spacing.md"), vec![cell])],
-            ));
+            )));
         }
         let cells = self.size_cells();
         if !cells.is_empty() {
-            sections.push(section(
+            sections.push(seat_card(section(
                 "sizes",
                 "Sizes",
                 vec![body("sizes-body", sp("spacing.md"), cells)],
-            ));
+            )));
         }
         match sections.len() {
             1 => sections.pop().expect("one section"),
@@ -1324,6 +1327,47 @@ mod tests {
             }
             accepted(&app.view());
         }
+    }
+
+    /// A state section is a card, and what sits in it is re-seated against
+    /// it the way the page body is. Until 2026-12-13 it was not: a fill
+    /// bound to `surface.raised` inside Variants, Disabled, Warning,
+    /// Skeleton or Sizes resolved to the card's own tone, so the right
+    /// panel's Variants cell and every disabled tag drew no edge at all.
+    #[test]
+    fn every_state_section_re_seats_what_it_holds() {
+        fn no_card_tone(node: &ViewNode, page: &str, section: &str) {
+            for child in &node.children {
+                for (slot, token) in &child.props.tokens {
+                    assert_ne!(
+                        token.as_str(),
+                        "surface.raised",
+                        "{page}: `{}` in {section} binds {slot} to the card's own tone",
+                        child.key.as_str()
+                    );
+                }
+                no_card_tone(child, page, section);
+            }
+        }
+        let mut app = Catalog::default();
+        let mut seen = 0;
+        for index in 0..app.roster.len() {
+            app.page = index;
+            if !app.current().is_built() {
+                continue;
+            }
+            let page = app.current().row.component;
+            let tree = app.page_body();
+            // The state sections are the top-level column's own children;
+            // a search from the root could land on a node of the same key
+            // inside the page body first.
+            for card in tree.children.iter().skip(1) {
+                let section = card.key.as_str();
+                no_card_tone(card, page, section);
+                seen += 1;
+            }
+        }
+        assert!(seen > 0, "no page carried a state section to check");
     }
 
     #[test]

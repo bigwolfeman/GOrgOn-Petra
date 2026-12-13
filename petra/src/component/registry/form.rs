@@ -409,11 +409,28 @@ impl ParamShape for SliderRangeParams {
     const LUAU: &'static str = "{ key: string, label: string, low: number, high: number }";
 }
 
-/// `slider_with_custom_value(key, label, value, labels)` — the
+/// `slider_without_number_input(key, label, value, open)` — register row
+/// 437, the value on a tooltip over the handle. `open` is optional and
+/// shut by default: Carbon shows the bubble only while the handle is
+/// hovered, focused or dragged, and the caller holds that bit.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SliderValueTipParams {
+    key: Key,
+    label: String,
+    value: f32,
+    #[serde(default)]
+    open: bool,
+}
+impl ParamShape for SliderValueTipParams {
+    const LUAU: &'static str = "{ key: string, label: string, value: number, open: boolean? }";
+}
+
+/// `slider_with_custom_value(key, label, value, labels, open)` — the
 /// without-number-input tooltip carrying a bucket label instead of the raw
 /// number (register row 438; `lib::slider_custom_label` is the bucket
 /// rule). `labels` must be non-empty: an empty set is refused loudly by
-/// the constructor.
+/// the constructor. `open` is [`SliderValueTipParams`]'s.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SliderCustomValueParams {
@@ -421,9 +438,12 @@ struct SliderCustomValueParams {
     label: String,
     value: f32,
     labels: Vec<String>,
+    #[serde(default)]
+    open: bool,
 }
 impl ParamShape for SliderCustomValueParams {
-    const LUAU: &'static str = "{ key: string, label: string, value: number, labels: {string} }";
+    const LUAU: &'static str =
+        "{ key: string, label: string, value: number, labels: {string}, open: boolean? }";
 }
 
 pub const ENTRIES: &[Entry] = &[
@@ -742,11 +762,11 @@ pub const ENTRIES: &[Entry] = &[
     row!("slider_range", SliderRangeParams, |p| {
         lib::slider_range(p.key, p.label, p.low, p.high)
     }),
-    row!("slider_without_number_input", KeyLabelNumber, |p| {
-        lib::slider_without_number_input(p.key, p.label, p.value)
+    row!("slider_without_number_input", SliderValueTipParams, |p| {
+        lib::slider_without_number_input(p.key, p.label, p.value, p.open)
     }),
     row!("slider_with_custom_value", SliderCustomValueParams, |p| {
-        lib::slider_with_custom_value(p.key, p.label, p.value, &p.labels)
+        lib::slider_with_custom_value(p.key, p.label, p.value, &p.labels, p.open)
     }),
 ];
 

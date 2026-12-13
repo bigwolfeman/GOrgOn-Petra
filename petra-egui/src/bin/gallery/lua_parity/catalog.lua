@@ -203,7 +203,8 @@ local function page_body(state, row)
   local card = ui.seat_card("page-body", { node = raw })
   -- `Catalog::page_body`, verbatim: the page's own state cells stand BESIDE
   -- the re-seated card, each its own top-level section at the same depth,
-  -- never inside the card (spec 008 T025 disabled, US4 warning, T020
+  -- each re-seated against its own card the way the body is, never inside
+  -- the card (spec 008 T025 disabled, US4 warning, T020
   -- skeleton, T034 sizes). Disabled leads, Warning follows, Skeleton and
   -- Sizes last, the order `page_body` composes.
   local sections = { card }
@@ -211,13 +212,13 @@ local function page_body(state, row)
     -- The same seeding contract for `state.variants`, the page's built
     -- forms and states its body does not show (spec 005 T112), seeded from
     -- `Page::variants` through `catalog.rs::variant_cells`.
-    table.insert(sections, ui.section({
+    table.insert(sections, ui.seat_card("variants", { node = ui.section({
       key = "variants",
       label = "Variants",
       children = {
         common.body("variants-body", "spacing.md", state.variants),
       },
-    }))
+    }) }))
   end
   if state.disabled ~= nil and #state.disabled > 0 then
     -- The cells themselves are seeded through `state.disabled` from the Rust
@@ -226,13 +227,13 @@ local function page_body(state, row)
     -- there is no Lua source for any of them yet. So what this mirror proves
     -- is the scaffolding around the cells -- the column's key and spacing,
     -- the section's key/title, the body's key/spacing, and where each sits.
-    table.insert(sections, ui.section({
+    table.insert(sections, ui.seat_card("disabled", { node = ui.section({
       key = "disabled",
       label = "Disabled",
       children = {
         common.body("disabled-body", "spacing.md", state.disabled),
       },
-    }))
+    }) }))
   end
   if state.warning ~= nil and #state.warning > 0 then
     -- The same seeding contract for `state.warning`, the page's own
@@ -240,25 +241,25 @@ local function page_body(state, row)
     -- component whose slice documents a warning state -- seeded from
     -- `Page::warning` through `catalog.rs::warning_cells` (the one home
     -- the Rust side answers the warning question in).
-    table.insert(sections, ui.section({
+    table.insert(sections, ui.seat_card("warning", { node = ui.section({
       key = "warning",
       label = "Warning",
       children = {
         common.body("warning-body", "spacing.md", state.warning),
       },
-    }))
+    }) }))
   end
   if state.skeleton ~= nil then
     -- The same seeding contract for `state.skeleton`, the page's own
     -- skeleton cell; the day a page's state cell gets a Lua source of its
     -- own, seeding goes and the transcription becomes the page module's.
-    table.insert(sections, ui.section({
+    table.insert(sections, ui.seat_card("skeleton", { node = ui.section({
       key = "skeleton",
       label = "Skeleton",
       children = {
         common.body("skeleton-body", "spacing.md", { state.skeleton }),
       },
-    }))
+    }) }))
   end
   if state.sizes ~= nil and #state.sizes > 0 then
     -- The same seeding contract for `state.sizes`, the page's own
@@ -267,13 +268,13 @@ local function page_body(state, row)
     -- from `Page::sizes` through `catalog.rs::size_cells` (the one home
     -- the Rust side counts steps in). Sizes last, after Disabled and
     -- Skeleton: a size step is the shape the component builds at.
-    table.insert(sections, ui.section({
+    table.insert(sections, ui.seat_card("sizes", { node = ui.section({
       key = "sizes",
       label = "Sizes",
       children = {
         common.body("sizes-body", "spacing.md", state.sizes),
       },
-    }))
+    }) }))
   end
   if #sections == 1 then
     return sections[1]

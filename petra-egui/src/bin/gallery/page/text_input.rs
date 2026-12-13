@@ -106,42 +106,25 @@ impl Page for TextInput {
     fn sizes(&self) -> Vec<ViewNode> {
         use gorgon_petra::component::{field, field_fluid, field_lg, field_sm, text};
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        field_sm("size-field-sm", "Label"),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    field_sm("size-field-sm", "Label"),
                 ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        field("size-field-md", "Label"),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    field("size-field-md", "Label"),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        field_lg("size-field-lg", "Label"),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    field_lg("size-field-lg", "Label"),
                 ),
-                row(
-                    "size-fluid",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-fluid-label", "fluid · full width"),
-                        field_fluid("size-field-fluid", "Label"),
-                    ],
+                (
+                    text("size-fluid-label", "fluid · full width"),
+                    field_fluid("size-field-fluid", "Label"),
                 ),
             ],
         )]

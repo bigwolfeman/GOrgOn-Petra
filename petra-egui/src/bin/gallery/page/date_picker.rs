@@ -24,6 +24,8 @@ use super::common::{body, column, dismissed_under, path_has, row, sp, thirds};
 const COMPACT: &str = "compact";
 /// The full picker's key: the month is a button that raises a chooser.
 const FULL: &str = "full";
+/// The calendar range's key (T049): two dated wells, one shared calendar.
+const RANGE: &str = "var-range";
 /// The calendar popover's key inside the open date picker.
 const CALENDAR: &str = "calendar";
 /// The month/year chooser's key inside the full form's calendar.
@@ -90,22 +92,12 @@ impl Pane {
     /// this needs a fallible `i32` conversion whose failure arm would have
     /// to invent a month. There is no arm here to get wrong.
     fn next_month(&mut self) {
-        if self.month == 12 {
-            self.month = 1;
-            self.year += 1;
-        } else {
-            self.month += 1;
-        }
+        (self.year, self.month) = month_after(self.year, self.month);
     }
 
     /// Step the browsed month one back, carrying the year at January.
     fn prev_month(&mut self) {
-        if self.month == 1 {
-            self.month = 12;
-            self.year -= 1;
-        } else {
-            self.month -= 1;
-        }
+        (self.year, self.month) = month_before(self.year, self.month);
     }
 
     /// The tree for this picker, closed or open.
@@ -169,6 +161,128 @@ impl Pane {
     }
 }
 
+/// The month after `(year, month)`, carrying the year at December.
+fn month_after(year: i32, month: u32) -> (i32, u32) {
+    if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    }
+}
+
+/// The month before `(year, month)`, carrying the year at January.
+fn month_before(year: i32, month: u32) -> (i32, u32) {
+    if month == 1 {
+        (year - 1, 12)
+    } else {
+        (year, month - 1)
+    }
+}
+
+/// `(year, month, day)` as the `YYYY-MM-DD` the fields show.
+fn iso((y, m, d): (i32, u32, u32)) -> String {
+    format!("{y}-{m:02}-{d:02}")
+}
+
+/// The calendar range's live state: shut at rest, like every picker.
+///
+/// It was two static cells until 2026-12-13, the closed pair and the same
+/// pair with its calendar raised. An open calendar is an overlay and the
+/// layout reserves nothing for it, so the raised cell's 336-unit month lay
+/// across the Variants, Disabled and Warning sections below it at rest.
+/// The component already draws both states
+/// (`date_picker_range` / `date_picker_range_showing`); what was missing
+/// was a press between them.
+///
+/// Carbon's range is two clicks: the first sets the start, the second the
+/// end, and the second closes the calendar. A second click before the
+/// first sets them in order, so a range is never backwards.
+struct RangePane {
+    open: bool,
+    /// Year the grid is browsing.
+    year: i32,
+    /// Month the grid is browsing, `1..=12`.
+    month: u32,
+    start: (i32, u32, u32),
+    end: (i32, u32, u32),
+    /// A first click has set the start; the next day click sets the end.
+    picking_end: bool,
+}
+
+impl RangePane {
+    fn new() -> Self {
+        Self {
+            open: false,
+            year: 2026,
+            month: 10,
+            start: (2026, 10, 5),
+            end: (2026, 10, 9),
+            picking_end: false,
+        }
+    }
+
+    /// The tree: the closed pair, or the pair with the shared calendar
+    /// marking every day of the run in the browsed month.
+    fn view(&self) -> ViewNode {
+        use gorgon_petra::component::{date_picker_range, date_picker_range_showing};
+
+        let (start, end) = (iso(self.start), iso(self.end));
+        if !self.open {
+            return date_picker_range(RANGE, "Start date", start, "End date", end);
+        }
+        // Days past a month's end are not dates; the component's own parser
+        // drops them, so 1..=31 needs no calendar arithmetic here.
+        let run: Vec<String> = (1..=31)
+            .map(|day| (self.year, self.month, day))
+            .filter(|day| (self.start..=self.end).contains(day))
+            .map(iso)
+            .collect();
+        date_picker_range_showing(
+            RANGE,
+            "Start date",
+            start,
+            "End date",
+            end,
+            run,
+            Calendar::Compact {
+                year: self.year,
+                month: self.month,
+            },
+        )
+    }
+
+    /// React to a press inside the range. Always consumes. The field is the
+    /// last arm for the same reason it is in [`Pane::handle`].
+    fn handle(&mut self, node: &str) -> bool {
+        if let Some(day) = segment_number(node, DAY) {
+            let day = (self.year, self.month, day);
+            if self.picking_end {
+                (self.start, self.end) = if day < self.start {
+                    (day, self.start)
+                } else {
+                    (self.start, day)
+                };
+                self.picking_end = false;
+                self.open = false;
+            } else {
+                (self.start, self.end) = (day, day);
+                self.picking_end = true;
+            }
+        } else if path_has(node, PREV_MONTH) {
+            (self.year, self.month) = month_before(self.year, self.month);
+        } else if path_has(node, NEXT_MONTH) {
+            (self.year, self.month) = month_after(self.year, self.month);
+        } else if path_has(node, CALENDAR) {
+            // Calendar chrome with no control on it: see `Pane::handle`.
+        } else {
+            self.open = !self.open;
+            self.picking_end = false;
+            (self.year, self.month, _) = self.start;
+        }
+        true
+    }
+}
+
 /// The number in the first path segment of `node` spelled `<prefix><n>`.
 ///
 /// Whole segments, so `mon-9` is a month and `month-header` is not a
@@ -178,10 +292,12 @@ fn segment_number(node: &str, prefix: &str) -> Option<u32> {
         .find_map(|part| part.strip_prefix(prefix)?.parse::<u32>().ok())
 }
 
-/// Live state of the Date picker page: one [`Pane`] per form.
+/// Live state of the Date picker page: one [`Pane`] per single-date
+/// form, and the range's own.
 pub struct DatePicker {
     compact: Pane,
     full: Pane,
+    range: RangePane,
 }
 
 impl Default for DatePicker {
@@ -189,6 +305,7 @@ impl Default for DatePicker {
         Self {
             compact: Pane::new(),
             full: Pane::new(),
+            range: RangePane::new(),
         }
     }
 }
@@ -276,42 +393,25 @@ impl Page for DatePicker {
             date_picker, date_picker_fluid, date_picker_lg, date_picker_sm, text,
         };
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        date_picker_sm("size-dp-sm", "Date", "2026-08-30"),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    date_picker_sm("size-dp-sm", "Date", "2026-08-30"),
                 ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        date_picker("size-dp-md", "Date", "2026-08-30"),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    date_picker("size-dp-md", "Date", "2026-08-30"),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        date_picker_lg("size-dp-lg", "Date", "2026-08-30"),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    date_picker_lg("size-dp-lg", "Date", "2026-08-30"),
                 ),
-                row(
-                    "size-fluid",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-fluid-label", "fluid · 64"),
-                        date_picker_fluid("size-dp-fluid", "Date", "2026-08-30"),
-                    ],
+                (
+                    text("size-fluid-label", "fluid · 64"),
+                    date_picker_fluid("size-dp-fluid", "Date", "2026-08-30"),
                 ),
             ],
         )]
@@ -319,8 +419,7 @@ impl Page for DatePicker {
 
     fn body(&self) -> ViewNode {
         use gorgon_petra::component::{
-            date_picker_fluid, date_picker_input, date_picker_invalid, date_picker_range,
-            date_picker_range_showing, text, time_picker,
+            date_picker_fluid, date_picker_input, date_picker_invalid, text, time_picker,
         };
 
         section(
@@ -328,8 +427,8 @@ impl Page for DatePicker {
             "Date picker",
             vec![body(
                 "dp",
-                // `spacing.sm`, not `spacing.md`: the raised range
-                // calendar drops 336 units flush below its fields, so they
+                // `spacing.sm`, not `spacing.md`: the range's calendar,
+                // when open, drops 336 units flush below its fields, so they
                 // must end by y=564 to fit the 900-unit viewport. The row
                 // gaps give up 4 each and land them at 518; at `spacing.md`
                 // they sat at 530, the placement flipped the calendar up
@@ -339,13 +438,9 @@ impl Page for DatePicker {
                 vec![
                     // Three equal columns, the forms in the first and the
                     // third. The middle column is empty on purpose: it is the
-                    // room open calendars drop through. Without it
-                    // `full/calendar` (x=734..1022 when open) shares that
-                    // x-range with `v-range-open/calendar` (x=586..874)
-                    // below, and `clear_run` — which measures each open
-                    // calendar's tallest leftmost bar against the next lower
-                    // pixel — fails the page however the drives layer the
-                    // two. A stack spacer cannot buy that column: it takes
+                    // room open calendars drop through, so the full form's
+                    // calendar never lands on a field the forms below it
+                    // own. A stack spacer cannot buy that column: it takes
                     // only the room the other children leave.
                     thirds(
                         "dp-forms",
@@ -407,48 +502,25 @@ impl Page for DatePicker {
                             ),
                         ],
                     ),
-                    row(
+                    // The same three columns as the forms above. As a
+                    // `row` the range's pair of wells took whatever width
+                    // the row left it and split it 50/50, so the two wells
+                    // stood apart with a gap between them.
+                    thirds(
                         "dp-variants-2",
                         sp("spacing.lg"),
                         vec![
-                            // T049's calendar range, closed: the pair of
-                            // dated wells sharing one calendar menu.
+                            // T049's calendar range: the pair of dated wells
+                            // sharing one calendar menu. Shut at rest; a
+                            // press on either well raises the calendar, the
+                            // marked run's interior one tone step up between
+                            // its accented ends.
                             column(
                                 "v-range",
                                 sp("spacing.sm"),
-                                vec![
-                                    text("v-range-title", "Calendar range"),
-                                    date_picker_range(
-                                        "var-range",
-                                        "Start date",
-                                        "2026-10-01",
-                                        "End date",
-                                        "2026-10-25",
-                                    ),
-                                ],
+                                vec![text("v-range-title", "Calendar range"), self.range.view()],
                             ),
-                            // The same range with its shared calendar
-                            // raised, the marked run's interior one tone
-                            // step up between its accented ends.
-                            column(
-                                "v-range-open",
-                                sp("spacing.sm"),
-                                vec![
-                                    text("v-range-open-title", "Calendar range, raised"),
-                                    date_picker_range_showing(
-                                        "var-range-open",
-                                        "Start date",
-                                        "2026-10-01",
-                                        "End date",
-                                        "2026-10-25",
-                                        ["2026-10-05", "2026-10-06", "2026-10-07"],
-                                        Calendar::Compact {
-                                            year: 2026,
-                                            month: 10,
-                                        },
-                                    ),
-                                ],
-                            ),
+                            ViewNode::new(NodeKind::Spacer, "variants-gap"),
                             // T049's validation states: the invalid form
                             // here, the warning form in the page's own
                             // Warning cell below.
@@ -480,6 +552,8 @@ impl Page for DatePicker {
             self.compact.handle(node)
         } else if path_has(node, FULL) {
             self.full.handle(node)
+        } else if path_has(node, RANGE) {
+            self.range.handle(node)
         } else {
             false
         }
@@ -497,12 +571,16 @@ impl Page for DatePicker {
             self.full.open = false;
             self.full.choosing = false;
         }
+        if dismissed_under(ids, RANGE, CALENDAR) {
+            self.range.open = false;
+            self.range.picking_end = false;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{COMPACT, DatePicker, FULL};
+    use super::{COMPACT, DatePicker, FULL, RANGE};
     use crate::page::Page;
     use crate::page::common::find;
     use gorgon_petra::input::{InputEvent, Modifiers, PointerButton};
@@ -752,26 +830,60 @@ mod tests {
         );
     }
 
-    /// T049's calendar-range cell: the closed pair — two dated wells under
-    /// one key — and the raised form beside it carrying the shared
-    /// calendar with the marked run.
+    /// T049's calendar-range cell: shut at rest, a press on a well raises
+    /// the shared calendar marking the run, two day presses set a new run
+    /// in order and close it, and a press outside dismisses it.
+    ///
+    /// The raised form used to be a second, static cell, open at rest; its
+    /// month lay across three sections below it.
     #[test]
-    fn the_page_carries_both_calendar_range_forms() {
-        let tree = DatePicker::default().body();
-        let closed = find(&tree, "var-range").expect("the closed range is on the page");
+    fn the_calendar_range_is_shut_at_rest_and_picks_a_run_in_two_presses() {
+        let mut page = DatePicker::default();
+        assert!(has(&page, RANGE, "fields"), "the pair of wells is there");
+        assert!(!has(&page, RANGE, "calendar"), "the range is open at rest");
         assert!(
-            find(closed, "fields").is_some(),
-            "the pair of wells is there"
+            find(&page.body(), "var-range-open").is_none(),
+            "the static raised cell is back"
+        );
+
+        assert!(page.handle(&press(), "/page/dp/var-range/fields/end/value"));
+        assert!(has(&page, RANGE, "calendar"), "the well raised nothing");
+        assert_eq!(
+            text_in(&page, RANGE, "month").as_deref(),
+            Some("October 2026")
         );
         assert!(
-            find(closed, "calendar").is_none(),
-            "the closed range shows no calendar"
+            !has(&page, COMPACT, "calendar") && !has(&page, FULL, "calendar"),
+            "the range opened a single-date picker"
         );
-        let open = find(&tree, "var-range-open").expect("the raised range is on the page");
+
+        let day = |page: &mut DatePicker, n: u32| {
+            let node = format!("/page/dp/var-range/calendar/content/days/day-{n}/label");
+            assert!(page.handle(&press(), &node));
+        };
+        day(&mut page, 20);
+        assert!(has(&page, RANGE, "calendar"), "the first day closed it");
+        day(&mut page, 12);
         assert!(
-            find(open, "calendar").is_some(),
-            "the raised range carries the shared calendar"
+            !has(&page, RANGE, "calendar"),
+            "the second day left it open"
         );
+        let wells = |page: &DatePicker| {
+            let tree = page.body();
+            let range = pane(&tree, RANGE);
+            ["start", "end"]
+                .map(|well| find(pane(range, well), "value").and_then(|v| v.props.text.clone()))
+        };
+        assert_eq!(
+            wells(&page),
+            [Some("2026-10-12".to_owned()), Some("2026-10-20".to_owned())],
+            "a run picked backwards is set in order"
+        );
+
+        page.handle(&press(), "/page/dp/var-range/fields/start");
+        assert!(has(&page, RANGE, "calendar"));
+        page.dismissed(&["/page/dp/var-range/calendar".to_owned()]);
+        assert!(!has(&page, RANGE, "calendar"), "dismissed");
     }
 
     /// T049's validation states: the invalid form in the body, the

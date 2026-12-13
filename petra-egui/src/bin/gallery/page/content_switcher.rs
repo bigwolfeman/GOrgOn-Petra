@@ -35,14 +35,10 @@ impl Page for ContentSwitcher {
             content_switcher_low_contrast_sm, content_switcher_sm, text,
         };
 
-        use super::common::{column, row, sp};
+        use super::common::ladder;
         // One labelled step row: `label` beside `cell`, keyed `key`.
         let step = |key: &str, label: &str, cell: ViewNode| {
-            row(
-                &format!("size-row-{key}"),
-                sp("spacing-03"),
-                vec![text(format!("size-label-{key}"), label), cell],
-            )
+            (text(format!("size-label-{key}"), label), cell)
         };
         let plain = |key: &str, step: &str| match step {
             "sm" => content_switcher_sm(
@@ -120,9 +116,8 @@ impl Page for ContentSwitcher {
                 _ => content_switcher_icon_only_lg(key, items),
             }
         };
-        vec![column(
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
                 step("sm", "sm · 32", plain("size-sw-sm", "sm")),
                 step("md", "md · 40", plain("size-sw-md", "md")),

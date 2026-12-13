@@ -119,80 +119,63 @@ impl Page for UiShellLeftPanel {
             ui_shell_left_panel_subitem_large,
         };
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-item-default",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-item-default-label", "default · 32"),
-                        ui_shell_left_panel_item(
-                            "size-item-d",
-                            "Kernel",
-                            true,
-                            false,
-                            vec![ui_shell_left_panel_subitem("size-sub-d", "Fibers", false)],
-                        ),
-                    ],
+                (
+                    text("size-item-default-label", "default · 32"),
+                    ui_shell_left_panel_item(
+                        "size-item-d",
+                        "Kernel",
+                        true,
+                        false,
+                        vec![ui_shell_left_panel_subitem("size-sub-d", "Fibers", false)],
+                    ),
                 ),
-                row(
-                    "size-icon-item-default",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-icon-item-default-label", "default · 32 · icon"),
-                        ui_shell_left_panel_icon_item(
-                            "size-icon-item-d",
-                            "Kernel",
-                            IconMark::Switcher,
-                            true,
+                (
+                    text("size-icon-item-default-label", "default · 32 · icon"),
+                    ui_shell_left_panel_icon_item(
+                        "size-icon-item-d",
+                        "Kernel",
+                        IconMark::Switcher,
+                        true,
+                        false,
+                        vec![ui_shell_left_panel_icon_subitem(
+                            "size-icon-sub-d",
+                            "Fibers",
                             false,
-                            vec![ui_shell_left_panel_icon_subitem(
-                                "size-icon-sub-d",
-                                "Fibers",
-                                false,
-                            )],
-                        ),
-                    ],
+                        )],
+                    ),
                 ),
-                row(
-                    "size-item-large",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-item-large-label", "item-large · 48"),
-                        ui_shell_left_panel_item_large(
-                            "size-item-lg",
-                            "Kernel",
-                            true,
+                (
+                    text("size-item-large-label", "item-large · 48"),
+                    ui_shell_left_panel_item_large(
+                        "size-item-lg",
+                        "Kernel",
+                        true,
+                        false,
+                        vec![ui_shell_left_panel_subitem_large(
+                            "size-sub-lg",
+                            "Fibers",
                             false,
-                            vec![ui_shell_left_panel_subitem_large(
-                                "size-sub-lg",
-                                "Fibers",
-                                false,
-                            )],
-                        ),
-                    ],
+                        )],
+                    ),
                 ),
-                row(
-                    "size-icon-item-large",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-icon-item-large-label", "item-large · 48 · icon"),
-                        ui_shell_left_panel_icon_item_large(
-                            "size-icon-item-lg",
-                            "Kernel",
-                            IconMark::Switcher,
-                            true,
+                (
+                    text("size-icon-item-large-label", "item-large · 48 · icon"),
+                    ui_shell_left_panel_icon_item_large(
+                        "size-icon-item-lg",
+                        "Kernel",
+                        IconMark::Switcher,
+                        true,
+                        false,
+                        vec![ui_shell_left_panel_icon_subitem_large(
+                            "size-icon-sub-lg",
+                            "Fibers",
                             false,
-                            vec![ui_shell_left_panel_icon_subitem_large(
-                                "size-icon-sub-lg",
-                                "Fibers",
-                                false,
-                            )],
-                        ),
-                    ],
+                        )],
+                    ),
                 ),
             ],
         )]

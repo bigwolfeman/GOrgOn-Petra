@@ -8,7 +8,7 @@ use gorgon_petra::input::InputEvent;
 use gorgon_petra::tree::ViewNode;
 
 use super::Page;
-use super::common::{body, column, path_has, row, sp};
+use super::common::{body, column, ladder, path_has, row, sp};
 
 const TRIGGER: &str = "open-modal";
 const DIALOG: &str = "md";
@@ -197,20 +197,19 @@ impl Page for Modal {
     /// The dialog is not resting in the cell — see [`Modal`]'s own doc for
     /// why a permanently mounted modal would own the whole page.
     fn sizes(&self) -> Vec<ViewNode> {
-        vec![column(
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             Step::ALL
                 .into_iter()
                 .map(|step| {
-                    let mut cell = vec![
-                        text(format!("{}-label", step.dialog_key()), step.label()),
-                        button(step.trigger(), "Open"),
-                    ];
+                    let mut cell = vec![button(step.trigger(), "Open")];
                     if self.size_open == Some(step) {
                         cell.push(step.dialog(step.dialog_key()));
                     }
-                    row(step.row_key(), sp("spacing-03"), cell)
+                    (
+                        text(format!("{}-label", step.dialog_key()), step.label()),
+                        row(step.row_key(), sp("spacing-03"), cell),
+                    )
                 })
                 .collect(),
         )]

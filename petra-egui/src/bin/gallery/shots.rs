@@ -1716,7 +1716,10 @@ mod tests {
     /// bars) is often past the bottom of that picture and nobody sees it.
     /// This camera opens a window tall enough to hold the whole page, checks
     /// that the named section ends inside it (so the picture really holds
-    /// it), and writes `<nn>-<page>-whole.png`.
+    /// it), and writes `<nn>-<page>-whole.png`, then the same page in the
+    /// light theme as `<nn>-<page>-whole-light.png`. Both themes, because
+    /// a fill that re-seats to its card's tone, or an ink that only clears
+    /// contrast on dark, is invisible in exactly one of them.
     #[test]
     fn every_page_with_a_section_below_the_fold_is_photographed_whole() {
         const TALL: [f32; 2] = [1200.0, 3600.0];
@@ -1744,18 +1747,24 @@ mod tests {
             ),
         ] {
             let mut cam = Camera::at_window(page, TALL);
-            let rect = cam.rect(section);
-            assert!(
-                rect.h > 0.0 && rect.bottom() <= TALL[1],
-                "{page}: section `{section}` is placed at {rect:?}, outside the \
-                 {TALL:?} window, so the whole-page shot would not hold it"
-            );
-            cam.shoot(name);
+            for (theme, suffix) in [("dark", ""), ("light", "-light")] {
+                if theme == "light" {
+                    cam.light();
+                }
+                let rect = cam.rect(section);
+                assert!(
+                    rect.h > 0.0 && rect.bottom() <= TALL[1],
+                    "{page} ({theme}): section `{section}` is placed at {rect:?}, \
+                     outside the {TALL:?} window, so the whole-page shot would not hold it"
+                );
+                cam.shoot(&format!("{name}{suffix}"));
+            }
         }
 
-        // Three of those cells show their variant only after a press: the
-        // passive modal, the plain toast, and the breadcrumb's hidden
-        // crumbs. A resting shot of a trigger proves none of them.
+        // Some cells show their variant only after a press: the passive
+        // modal, the plain toast, the breadcrumb's hidden crumbs, the date
+        // range's shared calendar and the slider's value tip. A resting
+        // shot of a trigger proves none of them.
         for (page, press, appears, name) in [
             ("Modal", "open-passive", "passive-dlg", "20-modal-passive"),
             (
@@ -1770,14 +1779,31 @@ mod tests {
                 "var-overflow/overflow/hidden",
                 "03-breadcrumb-overflow-open",
             ),
+            (
+                "Date picker",
+                "var-range/fields/start",
+                "var-range/calendar",
+                "10-date-picker-range-open",
+            ),
+            (
+                "Slider",
+                "custom/row/rail/handle-cell/handle",
+                "custom/row/rail/handle-cell/value-tip",
+                "30-slider-custom-tip-open",
+            ),
         ] {
-            let mut cam = Camera::at_window(page, TALL);
-            cam.click(press);
-            assert!(
-                cam.has(appears),
-                "{page}: pressing `{press}` did not place `{appears}`"
-            );
-            cam.shoot(name);
+            for (theme, suffix) in [("dark", ""), ("light", "-light")] {
+                let mut cam = Camera::at_window(page, TALL);
+                if theme == "light" {
+                    cam.light();
+                }
+                cam.click(press);
+                assert!(
+                    cam.has(appears),
+                    "{page} ({theme}): pressing `{press}` did not place `{appears}`"
+                );
+                cam.shoot(&format!("{name}{suffix}"));
+            }
         }
     }
 
@@ -4712,12 +4738,16 @@ mod tests {
     /// paired well is gone and the value rides the anchored tooltip over
     /// the handle (slice-e:53 — *"replaces the input with a Tooltip shown on
     /// hover, focus, and active"* — and :70's `thumb-wrapper` composition).
-    /// The bubble is mounted open, the variant cell's *shown* state; the
-    /// reveal timing is row 38's disclosure mechanism, which the Tooltip
-    /// page drives and its own tests photograph.
+    /// The bubble is shut at rest and shows while the handle is hovered,
+    /// so this drives the hover the way a pointer does.
     #[test]
     fn the_no_number_input_slider_shows_the_value_over_the_handle() {
         let mut cam = Camera::on("Slider");
+        assert!(
+            !cam.has("no-num/row/rail/handle-cell/value-tip"),
+            "the tip is open at rest"
+        );
+        cam.hover("no-num/row/rail/handle-cell/handle");
         cam.shoot("30-slider-no-number");
         assert!(
             !cam.has("no-num/row/input"),
@@ -4748,6 +4778,7 @@ mod tests {
     #[test]
     fn the_custom_value_tip_names_the_bucket_not_the_number() {
         let mut cam = Camera::on("Slider");
+        cam.hover("custom/row/rail/handle-cell/handle");
         cam.shoot("30-slider-custom-value");
         assert!(!cam.has("custom/row/input"), "the well is gone here too");
         let body = leaf_text_in(&cam, "custom", "body");

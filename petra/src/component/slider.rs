@@ -343,7 +343,7 @@ fn slider_built(
     value: f32,
     read_only: bool,
     validation: Option<&str>,
-    tip: Option<String>,
+    tip: Option<ValueTip>,
 ) -> ViewNode {
     debug_assert!(
         tip.is_none() || validation.is_none(),
@@ -374,16 +374,19 @@ fn slider_built(
     // slice-e:70). The bubble is the handle's sibling so the pair shares
     // one flow slot: a `Surface` measures zero and floats against the
     // handle its anchor names, so the wrap hugs the handle alone.
+    //
+    // The wrap is there whether the bubble is or not. The bubble shows
+    // while the handle is hovered or focused, so it comes and goes under
+    // the pointer; a handle whose path changed as it came would lose the
+    // very hover and focus that opened it.
     let handle_cell = match &tip {
-        Some(body) => stack(
-            "handle-cell",
-            Axis::Vertical,
-            None,
-            vec![
-                handle,
-                tooltip_anchored("value-tip", "handle", body.clone()),
-            ],
-        ),
+        Some(ValueTip { body, open }) => {
+            let mut cell = vec![handle];
+            if *open {
+                cell.push(tooltip_anchored("value-tip", "handle", body.clone()));
+            }
+            stack("handle-cell", Axis::Vertical, None, cell)
+        }
         None => handle,
     };
 
@@ -451,6 +454,13 @@ pub fn slider_readonly(key: impl Into<Key>, label: impl Into<String>, value: f32
     slider_built(key, label, value, true, None, None)
 }
 
+/// The without-number-input modifiers' tooltip: what it says, and whether
+/// it is showing.
+struct ValueTip {
+    body: String,
+    open: bool,
+}
+
 /// Register row 437 (`Slider modifier without-number-input`): the slider
 /// whose paired well is gone, its value carried by a tooltip over the
 /// handle instead (slice-e:53 — *"replaces the input with a Tooltip shown
@@ -458,26 +468,28 @@ pub fn slider_readonly(key: impl Into<Key>, label: impl Into<String>, value: f32
 /// `.cds--popover-container.cds--slider__thumb-wrapper` composition).
 ///
 /// The bubble is the library's one anchored tooltip
-/// ([`super::tooltip::tooltip_anchored`]), mounted statically — the
-/// variant cell's *shown* state, the same convention
-/// [`super::tooltip::tooltip_definition`] ships its bubble in. The
-/// reveal-on-hover/focus/active timing the slice names is row 38's
-/// disclosure mechanism (the host mounts the bubble while the trigger
-/// holds hover or focus), which the Tooltip page drives and its camera
-/// tests photograph; the tip body here is the number the removed well
-/// would have shown.
+/// ([`super::tooltip::tooltip_anchored`]); its body is the number the
+/// removed well would have shown. `open` says whether it is showing, and
+/// Carbon's answer is "while the handle is hovered, focused or dragged".
+/// Those are the engine's states and the tree is the caller's, so the
+/// caller holds the bit, the way row 38's Tooltip page holds its own
+/// bubble's. Shut at rest: until 2026-12-13 the bubble was always mounted,
+/// and an overlay reserves no room, so it lay across whatever sat under
+/// the slider.
 pub fn slider_without_number_input(
     key: impl Into<Key>,
     label: impl Into<String>,
     value: f32,
+    open: bool,
 ) -> ViewNode {
+    let body = slider_input_text(value);
     slider_built(
         key,
         label,
         value,
         false,
         None,
-        Some(slider_input_text(value)),
+        Some(ValueTip { body, open }),
     )
 }
 
@@ -485,15 +497,23 @@ pub fn slider_without_number_input(
 /// without-number-input slider whose tooltip reads one of `labels` instead
 /// of the raw number (slice-e:53 — *"the tooltip shows a non-numeric label
 /// like low/medium/high instead of the raw number"*). The bucket rule is
-/// [`slider_custom_label`].
+/// [`slider_custom_label`]. `open` is [`slider_without_number_input`]'s.
 pub fn slider_with_custom_value(
     key: impl Into<Key>,
     label: impl Into<String>,
     value: f32,
     labels: &[impl AsRef<str>],
+    open: bool,
 ) -> ViewNode {
     let body = slider_custom_label(value, labels);
-    slider_built(key, label, value, false, None, Some(body))
+    slider_built(
+        key,
+        label,
+        value,
+        false,
+        None,
+        Some(ValueTip { body, open }),
+    )
 }
 
 /// The min/max clamp the range variant needs (slice-e's mining: "min/max
@@ -1612,7 +1632,7 @@ mod tests {
     /// popover container (slice-e:70).
     #[test]
     fn the_without_number_input_slider_trades_the_well_for_a_value_tip() {
-        let node = slider_without_number_input("vol", "Volume", 0.4);
+        let node = slider_without_number_input("vol", "Volume", 0.4, true);
         let row = named(&node, "row");
         let keys: Vec<&str> = row.children.iter().map(|c| c.key.as_str()).collect();
         assert_eq!(
@@ -1687,7 +1707,7 @@ mod tests {
             "a value that names nothing names the first bucket, never a panic"
         );
 
-        let node = slider_with_custom_value("vol", "Volume", 0.4, &labels);
+        let node = slider_with_custom_value("vol", "Volume", 0.4, &labels, true);
         let row = named(&node, "row");
         let keys: Vec<&str> = row.children.iter().map(|c| c.key.as_str()).collect();
         assert_eq!(
@@ -1700,6 +1720,62 @@ mod tests {
             Some("Medium"),
             "0.4 sits in the middle of three buckets"
         );
+    }
+
+    /// Shut, both tip modifiers mount no bubble, and the handle keeps the
+    /// path it has when open.
+    ///
+    /// The bubble was always mounted until 2026-12-13. An overlay reserves
+    /// no room, so the gallery's "With custom value" cell laid its "Medium"
+    /// bubble across the next section's heading at rest. Carbon shows it on
+    /// hover, focus and drag only. The path half matters because the
+    /// bubble opens on the handle's hover: a handle re-keyed by its own
+    /// bubble would drop the hover that opened it.
+    #[test]
+    fn a_shut_value_tip_mounts_no_bubble_and_keeps_the_handle_path() {
+        for (label, shut, open) in [
+            (
+                "no-input",
+                slider_without_number_input("vol", "Volume", 0.4, false),
+                slider_without_number_input("vol", "Volume", 0.4, true),
+            ),
+            (
+                "custom",
+                slider_with_custom_value("vol", "Volume", 0.4, &["Low", "Medium", "High"], false),
+                slider_with_custom_value("vol", "Volume", 0.4, &["Low", "Medium", "High"], true),
+            ),
+        ] {
+            let keys = |node: &ViewNode| -> Vec<String> {
+                named(node, "handle-cell")
+                    .children
+                    .iter()
+                    .map(|c| c.key.as_str().to_owned())
+                    .collect()
+            };
+            assert_eq!(
+                keys(&shut),
+                ["handle"],
+                "{label}: shut mounts the handle alone"
+            );
+            assert_eq!(
+                keys(&open),
+                ["handle", "value-tip"],
+                "{label}: open adds the bubble"
+            );
+            let handle_id = |node: ViewNode| {
+                petrify_lone(node)
+                    .placements
+                    .iter()
+                    .find(|p| p.id.ends_with("/handle"))
+                    .map(|p| p.id.clone())
+                    .unwrap_or_else(|| panic!("{label}: the handle is placed"))
+            };
+            assert_eq!(
+                handle_id(shut),
+                handle_id(open),
+                "{label}: the bubble re-keyed its own handle"
+            );
+        }
     }
 
     /// A custom-value slider with no labels has nothing to show. That is a
@@ -1721,11 +1797,11 @@ mod tests {
         for (label, node) in [
             (
                 "no-input",
-                slider_without_number_input("vol", "Volume", 0.4),
+                slider_without_number_input("vol", "Volume", 0.4, true),
             ),
             (
                 "custom",
-                slider_with_custom_value("vol", "Volume", 0.4, &["Low", "Medium", "High"]),
+                slider_with_custom_value("vol", "Volume", 0.4, &["Low", "Medium", "High"], true),
             ),
         ] {
             let frame = petrify_lone(node);

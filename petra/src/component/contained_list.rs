@@ -144,6 +144,19 @@ fn contained(
 ) -> ViewNode {
     for item in &mut items {
         item.constraints = pin_block(row_h);
+        // The list owns the row's block extent, so it owns the row's block
+        // padding too. A `list_row` arrives with `$spacing-04` above and
+        // below its line (44 in all), sized for a row nobody pins. Pinned
+        // to sm's 32 that left an 8-unit content box for a 20-unit line,
+        // and the label drew clipped to its top third. With the block pad
+        // gone the pin is the whole box and the row's own cross-axis
+        // `Align::Center` seats the line in it: 6 above and below at sm,
+        // 14 at lg, Carbon's per-step `padding-block`. The inline pad is
+        // the row's, and stays.
+        if let Some(padding) = item.props.padding.as_mut() {
+            padding.top = None;
+            padding.bottom = None;
+        }
     }
     let title = title.into();
     let title_node = if disclosed {
@@ -362,6 +375,61 @@ mod tests {
                     assert_fits_parent(label, p, &frame.placements[parent_idx]);
                 }
             }
+        }
+    }
+
+    /// A real [`super::super::list_row`] keeps its whole line at every step.
+    ///
+    /// The case above passes bare `text` rows, which carry no padding, so it
+    /// never saw the defect a `list_row` shows: its own 12-unit block pad
+    /// stayed on under the list's pin, and sm's 32-unit row left 8 units
+    /// for a 20-unit line. The gallery's sm list drew "alpha" clipped to a
+    /// sliver. The yardstick is the same label placed in an unpinned row,
+    /// so no line height is restated here.
+    #[test]
+    fn a_list_row_keeps_its_whole_line_at_every_step() {
+        use super::super::list_row::list_row;
+
+        let natural = petrify_lone(list_row("r0", "alpha", false));
+        let line = natural
+            .placements
+            .iter()
+            .find(|p| p.id.ends_with("/r0/label"))
+            .expect("the unpinned label is placed")
+            .rect
+            .h;
+        type Ctor = fn(&'static str, &'static str, Vec<ViewNode>) -> ViewNode;
+        let steps: [(&str, Ctor); 5] = [
+            ("sm", contained_list_sm),
+            ("md", contained_list),
+            ("lg", contained_list_lg),
+            ("xl", contained_list_xl),
+            ("disclosed", contained_list_disclosed),
+        ];
+        for (step, ctor) in steps {
+            let frame = petrify_lone(ctor("cl", "Recent", vec![list_row("r0", "alpha", false)]));
+            let placed = |tail: &str| {
+                frame
+                    .placements
+                    .iter()
+                    .find(|p| p.id.ends_with(tail))
+                    .unwrap_or_else(|| panic!("{step}: no placement ending {tail}"))
+            };
+            let row = placed("/cl/r0");
+            let label = placed("/r0/label");
+            assert!(
+                (label.rect.h - line).abs() < 0.5,
+                "{step}: the label is {} tall in a {}-unit row; unpinned it is {line}",
+                label.rect.h,
+                row.rect.h
+            );
+            assert_fits_parent(step, label, row);
+            let above = label.rect.y - row.rect.y;
+            let below = row.rect.y + row.rect.h - (label.rect.y + label.rect.h);
+            assert!(
+                (above - below).abs() < 1.0,
+                "{step}: the line is not centred in its row: {above} above, {below} below"
+            );
         }
     }
 

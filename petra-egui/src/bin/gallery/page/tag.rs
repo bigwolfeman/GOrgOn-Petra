@@ -118,30 +118,23 @@ impl Page for Tag {
     fn sizes(&self) -> Vec<ViewNode> {
         use gorgon_petra::component::{tag_lg, tag_sm, text};
 
-        use super::common::{column, row, sp};
+        use super::common::{column, ladder, row, sp};
         vec![column(
             "size-steps",
             sp("spacing-05"),
             vec![
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
+                ladder(
+                    "size-ladder",
                     vec![
-                        text("size-sm-label", "sm · 18"),
-                        tag_sm("size-tag-sm", "Tag"),
-                    ],
-                ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![text("size-md-label", "md · 24"), tag("size-tag-md", "Tag")],
-                ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 32"),
-                        tag_lg("size-tag-lg", "Tag"),
+                        (
+                            text("size-sm-label", "sm · 18"),
+                            tag_sm("size-tag-sm", "Tag"),
+                        ),
+                        (text("size-md-label", "md · 24"), tag("size-tag-md", "Tag")),
+                        (
+                            text("size-lg-label", "lg · 32"),
+                            tag_lg("size-tag-lg", "Tag"),
+                        ),
                     ],
                 ),
                 // A coloured tag keeps the ladder on every form.

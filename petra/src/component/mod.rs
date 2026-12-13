@@ -518,6 +518,14 @@ pub fn also_secondary_click(mut node: ViewNode) -> ViewNode {
 /// pass that second-guessed those would be doing something other than what
 /// its name says.
 ///
+/// A layer fill moves wherever it is bound. A node whose resting fill is an
+/// accent or a hue keeps that fill and its interaction states, and a state
+/// slot on it that names a layer fill outright still moves. Carbon's disabled tag is the case: a gray or blue pill
+/// at rest, `$layer` when disabled. `$layer` is contextual, so the disabled
+/// pill is one step above whatever it sits on. Until 2026-12-13 a hue at
+/// rest made this function return the node whole, and a disabled coloured
+/// tag on a card drew the card's own tone.
+///
 /// # States follow the panel
 ///
 /// A state slot is rebound with the fill. A `background@<state>` slot that
@@ -526,7 +534,7 @@ pub fn also_secondary_click(mut node: ViewNode) -> ViewNode {
 /// `layer-selected`, `layer-selected-hover`, or another layer's version of
 /// them) is rebound to the same state for the layer the node's own surface
 /// lands on ([`crate::token::LAYER_STATE_TOKENS`]): the re-seated fill, or
-/// `depth` for a node with no fill of its own. That is Carbon's contextual
+/// `depth` for a node with no layer fill of its own. That is Carbon's contextual
 /// `$layer-hover`. Before it, a menu seated one layer up kept layer one's
 /// hover, which on Gray 90 is `#393939` on the menu's own `#3a3a3a`.
 ///
@@ -578,13 +586,13 @@ pub fn on_layer(mut node: ViewNode, depth: usize) -> ViewNode {
     let depth = depth.min(MAX_LAYER_DEPTH);
     let background = node.props.tokens.get("background").map(TokenName::as_str);
     // The layer this node's own surface lands on: its re-seated fill, or,
-    // for a node with no fill of its own, the surface it is placed on.
+    // for a node with no fill of its own, the surface it is placed on. A
+    // node whose fill is an accent or a hue has no panel: its interaction
+    // states are its author's choice, and only a slot that names a layer
+    // fill outright (a disabled `$layer`) moves.
     let panel = match background {
-        None => depth,
-        Some(name) => match layer_step(name) {
-            Some(step) => (depth + step).min(LAYER_TOKENS.len() - 1),
-            None => return node,
-        },
+        None => Some(depth),
+        Some(name) => layer_step(name).map(|step| (depth + step).min(LAYER_TOKENS.len() - 1)),
     };
     let rebound: Vec<(String, TokenName)> = node
         .props
@@ -599,7 +607,7 @@ pub fn on_layer(mut node: ViewNode, depth: usize) -> ViewNode {
                 // A state surface: the same state, for the layer the node's
                 // panel is on. Layer zero is the ground, which layer one's
                 // states already clear (`state_base`).
-                None => state_on_layer(token, panel)?,
+                None => state_on_layer(token, panel?)?,
             };
             (next != token).then(|| (slot.clone(), tokens::t(next)))
         })

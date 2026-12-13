@@ -70,58 +70,33 @@ impl Page for Button {
             button_2xl, button_lg, button_sm, button_xl, button_xs, text,
         };
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-xs",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-xs-label", "xs · 24"),
-                        button_xs("size-btn-xs", "Button"),
-                    ],
+                (
+                    text("size-xs-label", "xs · 24"),
+                    button_xs("size-btn-xs", "Button"),
                 ),
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        button_sm("size-btn-sm", "Button"),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    button_sm("size-btn-sm", "Button"),
                 ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        button("size-btn-md", "Button"),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    button("size-btn-md", "Button"),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        button_lg("size-btn-lg", "Button"),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    button_lg("size-btn-lg", "Button"),
                 ),
-                row(
-                    "size-xl",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-xl-label", "xl · 64"),
-                        button_xl("size-btn-xl", "Button"),
-                    ],
+                (
+                    text("size-xl-label", "xl · 64"),
+                    button_xl("size-btn-xl", "Button"),
                 ),
-                row(
-                    "size-2xl",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-2xl-label", "2xl · 80"),
-                        button_2xl("size-btn-2xl", "Button"),
-                    ],
+                (
+                    text("size-2xl-label", "2xl · 80"),
+                    button_2xl("size-btn-2xl", "Button"),
                 ),
             ],
         )]

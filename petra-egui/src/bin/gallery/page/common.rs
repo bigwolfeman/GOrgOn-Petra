@@ -124,6 +124,39 @@ pub fn row(key: &str, spacing: Option<TokenName>, children: Vec<ViewNode>) -> Vi
         .with_children(children)
 }
 
+/// A Sizes ladder: one row per step, the step's label beside the component
+/// built at that step.
+///
+/// A two-track `Grid`. The label track is `FitContent`, which a grid sizes
+/// to the widest cell in the track, so every component starts at one x and
+/// the stretching ones end at one width. It replaced a column of per-step
+/// [`row`]s, where each row sized its label to its own words: "lg · 48" is
+/// narrower than "spaced lg · 48", so on the Accordion page each item
+/// started and ended somewhere else and the cell stair-stepped.
+///
+/// Each label sits in a horizontal seat stretched to its cell, so the label
+/// keeps the left edge and is centred on its step's height, as the old row's
+/// `Align::Center` centred it. The components keep the grid's default
+/// placement, their natural size at the cell's top-left.
+pub fn ladder(key: &str, steps: Vec<(ViewNode, ViewNode)>) -> ViewNode {
+    let children = steps
+        .into_iter()
+        .flat_map(|(label, cell)| {
+            let mut seat = row(&format!("{}-seat", label.key.as_str()), None, vec![label]);
+            seat.props.align_self = Some(Align::Stretch);
+            [seat, cell]
+        })
+        .collect();
+    ViewNode::new(NodeKind::Grid, key)
+        .with_props(Props {
+            columns: vec![TrackSize::FitContent, TrackSize::Weight { weight: 1.0 }],
+            column_spacing: sp("spacing-03"),
+            row_spacing: sp("spacing-05"),
+            ..Props::default()
+        })
+        .with_children(children)
+}
+
 /// The body of a `section`: a column that outranks the section's title
 /// when the section divides its height.
 pub fn body(key: &str, spacing: Option<TokenName>, children: Vec<ViewNode>) -> ViewNode {

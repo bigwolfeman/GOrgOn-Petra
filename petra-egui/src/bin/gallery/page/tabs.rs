@@ -112,34 +112,21 @@ impl Page for Tabs {
     fn sizes(&self) -> Vec<ViewNode> {
         use gorgon_petra::component::{contained_tab, contained_tab_lg, contained_tab_xl, text};
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        contained_tab("size-ct-md", "Tab", true),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    contained_tab("size-ct-md", "Tab", true),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        contained_tab_lg("size-ct-lg", "Tab", true),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    contained_tab_lg("size-ct-lg", "Tab", true),
                 ),
-                row(
-                    "size-xl",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-xl-label", "xl · 64"),
-                        contained_tab_xl("size-ct-xl", "Tab", true),
-                    ],
+                (
+                    text("size-xl-label", "xl · 64"),
+                    contained_tab_xl("size-ct-xl", "Tab", true),
                 ),
             ],
         )]

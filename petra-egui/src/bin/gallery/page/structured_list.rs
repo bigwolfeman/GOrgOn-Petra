@@ -113,42 +113,33 @@ impl Page for StructuredList {
             structured_list, structured_list_condensed, structured_list_row, text,
         };
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-default",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-default-label", "default · 60"),
-                        structured_list(
-                            "size-sl-default",
-                            vec![text("size-h0", "Name"), text("size-h1", "Role")],
-                            vec![structured_list_row(
-                                "size-row-default",
-                                vec![text("size-name", "alpha"), text("size-role", "runtime")],
-                                false,
-                            )],
-                        ),
-                    ],
+                (
+                    text("size-default-label", "default · 60"),
+                    structured_list(
+                        "size-sl-default",
+                        vec![text("size-h0", "Name"), text("size-h1", "Role")],
+                        vec![structured_list_row(
+                            "size-row-default",
+                            vec![text("size-name", "alpha"), text("size-role", "runtime")],
+                            false,
+                        )],
+                    ),
                 ),
-                row(
-                    "size-condensed",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-condensed-label", "condensed · 36"),
-                        structured_list_condensed(
-                            "size-sl-condensed",
-                            vec![text("size-ch0", "Name"), text("size-ch1", "Role")],
-                            vec![structured_list_row(
-                                "size-row-condensed",
-                                vec![text("size-cname", "alpha"), text("size-crole", "runtime")],
-                                false,
-                            )],
-                        ),
-                    ],
+                (
+                    text("size-condensed-label", "condensed · 36"),
+                    structured_list_condensed(
+                        "size-sl-condensed",
+                        vec![text("size-ch0", "Name"), text("size-ch1", "Role")],
+                        vec![structured_list_row(
+                            "size-row-condensed",
+                            vec![text("size-cname", "alpha"), text("size-crole", "runtime")],
+                            false,
+                        )],
+                    ),
                 ),
             ],
         )]

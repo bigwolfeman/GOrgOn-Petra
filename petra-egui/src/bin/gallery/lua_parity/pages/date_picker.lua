@@ -21,21 +21,19 @@
 --       column("v-time", sp("spacing.sm"), vec![
 --           text("v-time-title", "Time picker"),
 --           time_picker("var-time", "Time", "3:45 PM", Some("PM"), None)])]),
---   row("dp-variants-2", sp("spacing.lg"), vec![
+--   thirds("dp-variants-2", sp("spacing.lg"), vec![
 --       column("v-range", sp("spacing.sm"), vec![
 --           text("v-range-title", "Calendar range"),
---           date_picker_range("var-range", "Start date", "2026-10-01",
---               "End date", "2026-10-25")]),
---       column("v-range-open", sp("spacing.sm"), vec![
---           text("v-range-open-title", "Calendar range, raised"),
---           date_picker_range_showing("var-range-open", "Start date", "2026-10-01",
---               "End date", "2026-10-25",
---               ["2026-10-05", "2026-10-06", "2026-10-07"],
---               Calendar::Compact { year: 2026, month: 10 })]),
+--           self.range.view()]),
+--       ViewNode::new(NodeKind::Spacer, "variants-gap"),
 --       column("v-invalid", sp("spacing.sm"), vec![
 --           text("v-invalid-title", "Invalid"),
 --           date_picker_invalid("var-invalid", "Date", "2026-13-45",
 --               "date does not exist")])]),
+--
+-- `self.range` is `RangePane::new()`, shut, so `RangePane::view` takes its
+-- early return: `date_picker_range(RANGE, "Start date", "2026-10-05",
+-- "End date", "2026-10-09")`. Its calendar mounts only after a press.
 --
 -- The warning form is the page's Warning cell, seeded from `warning()` and
 -- not part of `body()`.
@@ -43,8 +41,8 @@ return ui.section({
   key = "date",
   label = "Date picker",
   children = {
-    -- `spacing.sm` with the Rust body: the raised range calendar's 336
-    -- units only drop below its fields inside the 900-unit viewport at
+    -- `spacing.sm` with the Rust body: the range calendar's 336 units,
+    -- when open, only drop below its fields inside the 900-unit viewport at
     -- this gap (page/date_picker.rs's `body` call, which says why).
     common.body("dp", "spacing.sm", {
       common.thirds("dp-forms", "spacing.lg", {
@@ -81,29 +79,18 @@ return ui.section({
           }),
         }),
       }),
-      common.row("dp-variants-2", "spacing.lg", {
+      common.thirds("dp-variants-2", "spacing.lg", {
         common.column("v-range", "spacing.sm", {
           ui.text({ key = "v-range-title", label = "Calendar range" }),
           ui.date_picker_range({
             key = "var-range",
             start_label = "Start date",
-            start_date = "2026-10-01",
+            start_date = "2026-10-05",
             end_label = "End date",
-            end_date = "2026-10-25",
+            end_date = "2026-10-09",
           }),
         }),
-        common.column("v-range-open", "spacing.sm", {
-          ui.text({ key = "v-range-open-title", label = "Calendar range, raised" }),
-          ui.date_picker_range_showing({
-            key = "var-range-open",
-            start_label = "Start date",
-            start_date = "2026-10-01",
-            end_label = "End date",
-            end_date = "2026-10-25",
-            selected = { "2026-10-05", "2026-10-06", "2026-10-07" },
-            calendar = { type = "compact", year = 2026, month = 10 },
-          }),
-        }),
+        ui.node.spacer({ key = "variants-gap" }),
         common.column("v-invalid", "spacing.sm", {
           ui.text({ key = "v-invalid-title", label = "Invalid" }),
           ui.date_picker_invalid({

@@ -104,34 +104,21 @@ impl Page for NumberInput {
     fn sizes(&self) -> Vec<ViewNode> {
         use gorgon_petra::component::{number_input_lg, number_input_sm, text};
 
-        use super::common::{column, row, sp};
-        vec![column(
+        use super::common::ladder;
+        vec![ladder(
             "size-steps",
-            sp("spacing-05"),
             vec![
-                row(
-                    "size-sm",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-sm-label", "sm · 32"),
-                        number_input_sm("size-num-sm", "Label", "1"),
-                    ],
+                (
+                    text("size-sm-label", "sm · 32"),
+                    number_input_sm("size-num-sm", "Label", "1"),
                 ),
-                row(
-                    "size-md",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-md-label", "md · 40"),
-                        number_input("size-num-md", "Label", "1"),
-                    ],
+                (
+                    text("size-md-label", "md · 40"),
+                    number_input("size-num-md", "Label", "1"),
                 ),
-                row(
-                    "size-lg",
-                    sp("spacing-03"),
-                    vec![
-                        text("size-lg-label", "lg · 48"),
-                        number_input_lg("size-num-lg", "Label", "1"),
-                    ],
+                (
+                    text("size-lg-label", "lg · 48"),
+                    number_input_lg("size-num-lg", "Label", "1"),
                 ),
             ],
         )]
