@@ -460,6 +460,19 @@ impl Role {
         matches!(self, Self::Tree)
     }
 
+    /// Whether this role names a **region**: an area of the screen
+    /// ([`Self::Pane`]) or a scrolled one ([`Self::Scroll`]), as opposed to
+    /// a control inside one.
+    ///
+    /// A region that takes focus wears [`FocusFigure::Border`] by default
+    /// ([`ViewNode::interactive`] seats it). A region fills the seat it is
+    /// given, so its bottom edge is the seat's: a bar under it lands at the
+    /// foot of the tile, far from anything it marks.
+    #[must_use]
+    pub fn is_region(&self) -> bool {
+        matches!(self, Self::Pane | Self::Scroll)
+    }
+
     /// The static wire name of a built-in role, or `None` for [`Role::Custom`].
     #[must_use]
     pub fn builtin_name(&self) -> Option<&'static str> {
@@ -584,6 +597,11 @@ impl<'de> Deserialize<'de> for Role {
 ///   [`crate::token::FocusRing::thickness`]), so on a stacked row it lands
 ///   *on* the next row instead of in empty space. That is the operator's
 ///   "sticks too far off": a menu item, a table row, a tab, a calendar cell.
+///   It is also what a focusable **region** wears ([`Role::is_region`]: a
+///   pane or a scroll that fills its tile, such as an empty editor group or
+///   a diff), seated by [`ViewNode::interactive`]. A region's bottom edge is
+///   its tile's, so a bar marks the foot of the tile and nothing in it; VS
+///   Code outlines such a view instead.
 ///
 /// The preference is the default on purpose. A component that declares
 /// nothing gets the figure asked for most often, and every departure carries
@@ -706,8 +724,9 @@ pub enum FocusFigure {
     /// two hues, which reads as neither. A refused field well declares it
     /// for as long as it is refused; the text caret still shows where the
     /// focus is. An editing code view (`code_editor::code_view`) declares
-    /// it too: its caret is its focus mark, as in every editor. Nothing
-    /// else should.
+    /// it too: its caret is its focus mark, as in every editor. So does a
+    /// terminal's grid, whose cursor is solid with focus and hollow without.
+    /// Nothing else should.
     Quiet,
 }
 
@@ -1249,6 +1268,13 @@ impl ViewNode {
     }
 
     /// Declare interactions and the semantics they require.
+    ///
+    /// A focusable **region** ([`Role::is_region`]) that still wears the
+    /// default figure takes [`FocusFigure::Border`] here: a closed ring
+    /// inside its own edge, as VS Code outlines a focused view that has no
+    /// caret. A figure declared after this call still wins, which is how a
+    /// code view that marks focus with its caret says
+    /// [`FocusFigure::Quiet`].
     #[must_use]
     pub fn interactive(
         mut self,
@@ -1256,6 +1282,12 @@ impl ViewNode {
         label: impl Into<String>,
         intents: &[Interaction],
     ) -> Self {
+        if role.is_region()
+            && intents.contains(&Interaction::Focus)
+            && self.semantics.focus_figure.is_default()
+        {
+            self.semantics.focus_figure = FocusFigure::Border;
+        }
         self.semantics.role = Some(role);
         self.semantics.label = Some(label.into());
         self.interactions = intents.to_vec();
@@ -1396,6 +1428,41 @@ mod tests {
     use crate::keymap::scope::Scope;
     use crate::testing::gap;
     use crate::tree::props::Props;
+
+    /// A focusable region wears a ring inside its edge; a region that takes
+    /// no focus, a control, and a figure declared after the call keep
+    /// theirs.
+    #[test]
+    fn a_focusable_region_wears_the_border() {
+        use super::FocusFigure;
+        let figure = |role: Role, intents: &[Interaction]| {
+            ViewNode::new(NodeKind::Stack, "n")
+                .interactive(role, "n", intents)
+                .semantics
+                .focus_figure
+        };
+        let focus = [Interaction::Focus, Interaction::Key];
+        assert_eq!(figure(Role::Pane, &focus), FocusFigure::Border);
+        assert_eq!(figure(Role::Scroll, &focus), FocusFigure::Border);
+        assert_eq!(
+            figure(Role::Pane, &[Interaction::Drag, Interaction::Click]),
+            FocusFigure::BarUnder,
+            "a region that takes no focus declares nothing"
+        );
+        assert_eq!(figure(Role::Button, &focus), FocusFigure::BarUnder);
+        let quiet = ViewNode::new(NodeKind::Scroll, "code")
+            .interactive(Role::Scroll, "code", &focus)
+            .with_focus_figure(FocusFigure::Quiet);
+        assert_eq!(quiet.semantics.focus_figure, FocusFigure::Quiet);
+        let sides = ViewNode::new(NodeKind::Stack, "well")
+            .with_focus_figure(FocusFigure::Sides)
+            .interactive(Role::Pane, "well", &focus);
+        assert_eq!(
+            sides.semantics.focus_figure,
+            FocusFigure::Sides,
+            "a figure declared first is not the default, so it stays"
+        );
+    }
 
     /// The wire form is the shape a Lua table produces: declared keys only.
     #[test]
