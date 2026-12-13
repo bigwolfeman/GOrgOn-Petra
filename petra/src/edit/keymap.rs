@@ -288,6 +288,18 @@ impl Keymap {
             CTRL_ALT,
             KeyAction::Edit(EditCommand::AddCaretVertical { down: true }),
         );
+        map.bind(
+            KeyCode::Char('i'),
+            SHIFT_ALT,
+            KeyAction::Edit(EditCommand::AddCaretsToLineEnds),
+        );
+        // VS Code's "Change All Occurrences": the same selection as
+        // Ctrl+Shift+L.
+        map.bind(
+            KeyCode::Function(2),
+            CTRL,
+            KeyAction::Edit(EditCommand::SelectAllMatches),
+        );
         // A host delivers Shift+\ as `|` and Shift+[ as `{` (logical keys);
         // both spellings are bound so either kind of host reaches them.
         for c in ['\\', '|'] {
@@ -470,6 +482,52 @@ mod tests {
         assert_eq!(
             map.lookup(KeyCode::Tab, Modifiers::NONE),
             Some(&KeyAction::Edit(EditCommand::Indent))
+        );
+        // The multi-cursor chords (US7).
+        let shift_alt = Modifiers {
+            shift: true,
+            alt: true,
+            ..Modifiers::NONE
+        };
+        let ctrl_alt = Modifiers { alt: true, ..ctrl };
+        for (key, modifiers, command) in [
+            (
+                KeyCode::Up,
+                ctrl_alt,
+                EditCommand::AddCaretVertical { down: false },
+            ),
+            (
+                KeyCode::Down,
+                ctrl_alt,
+                EditCommand::AddCaretVertical { down: true },
+            ),
+            (KeyCode::Char('d'), ctrl, EditCommand::AddNextMatch),
+            (
+                KeyCode::Char('l'),
+                ctrl_shift,
+                EditCommand::SelectAllMatches,
+            ),
+            (KeyCode::Function(2), ctrl, EditCommand::SelectAllMatches),
+            (
+                KeyCode::Char('i'),
+                shift_alt,
+                EditCommand::AddCaretsToLineEnds,
+            ),
+            (
+                KeyCode::Char('I'),
+                shift_alt,
+                EditCommand::AddCaretsToLineEnds,
+            ),
+        ] {
+            assert_eq!(
+                map.lookup(key, modifiers),
+                Some(&KeyAction::Edit(command.clone())),
+                "{key:?} {modifiers:?}"
+            );
+        }
+        assert_eq!(
+            map.lookup(KeyCode::Escape, Modifiers::NONE),
+            Some(&KeyAction::Escape)
         );
     }
 

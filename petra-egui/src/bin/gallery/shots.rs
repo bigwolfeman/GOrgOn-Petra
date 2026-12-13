@@ -883,6 +883,83 @@ impl<A: App> Camera<A> {
     }
 }
 
+/// One catalog page alone, as an application that changes only with input.
+///
+/// No catalog chrome and no skeleton cell, so nothing animates on its own,
+/// and every [`App::take_changes`] answers [`ChangeSet::None`]. That is an
+/// honest answer for an application whose state moves only in
+/// [`App::handle`]: the host's input path is what rebuilds its picture.
+///
+/// The catalog cannot stand in for it. Its skeleton cell pulses for ever,
+/// so the frame-reuse path never runs under it, and it answers
+/// [`ChangeSet::All`], which makes `Host::flight_view` ask for a view even
+/// mid-flight. Under the catalog alone, a guard on the input path passes
+/// with that path broken.
+///
+/// [`ChangeSet::None`]: gorgon_petra::layout::ChangeSet::None
+/// [`ChangeSet::All`]: gorgon_petra::layout::ChangeSet::All
+struct QuietPage {
+    page: Box<dyn crate::page::Page>,
+}
+
+impl QuietPage {
+    /// The catalog page whose inventory row is `row`.
+    fn on(row: &str) -> Self {
+        let page = crate::page::all()
+            .into_iter()
+            .find(|page| page.row() == row)
+            .unwrap_or_else(|| panic!("no catalog page is row {row:?}"));
+        Self { page }
+    }
+}
+
+impl gorgon_petra::layout::RowSource for QuietPage {
+    fn rows(
+        &mut self,
+        _source: &str,
+        _range: std::ops::Range<usize>,
+    ) -> Vec<std::sync::Arc<gorgon_petra::tree::ViewNode>> {
+        Vec::new()
+    }
+}
+
+impl App for QuietPage {
+    fn view(&mut self) -> gorgon_petra::tree::ViewNode {
+        use crate::page::common::{body, sp, tok};
+
+        let mut page = body("body", sp("spacing.md"), vec![self.page.body()]);
+        page.props
+            .tokens
+            .insert("background".into(), tok("surface.base"));
+        page
+    }
+
+    /// The page's gesture first, as the catalog routes it, then its handler.
+    fn handle(
+        &mut self,
+        event: &gorgon_petra::input::InputEvent,
+        route: &gorgon_petra::input::Route,
+        frame: Option<&gorgon_petra::frame::PetrifiedFrame>,
+    ) {
+        use gorgon_petra::input::Route;
+
+        let node = match route {
+            Route::Pointer { node } | Route::Keyboard { node } | Route::Raw { node } => {
+                node.as_str()
+            }
+            Route::Reserved { .. } | Route::Unrouted { .. } => return,
+        };
+        if frame.is_some_and(|frame| self.page.gesture(event, node, frame)) {
+            return;
+        }
+        self.page.handle(event, node);
+    }
+
+    fn take_changes(&mut self) -> gorgon_petra::layout::ChangeSet {
+        gorgon_petra::layout::ChangeSet::None
+    }
+}
+
 /// A page of focusable nodes whose focus figures the test picks.
 ///
 /// The catalog is Carbon's 42 components and every one of them declares the
@@ -1259,12 +1336,13 @@ fn headless() -> Context {
 
 #[cfg(test)]
 mod tests {
-    use super::{CAPTURE_SCALE, Camera, FocusFigure};
+    use super::{CAPTURE_SCALE, Camera, FocusFigure, QuietPage};
     use crate::catalog::WINDOW;
     use gorgon_petra::geom::{Point, Rect};
     use gorgon_petra::input::{KeyCode, Modifiers};
     use gorgon_petra::token::FocusRing;
     use gorgon_petra::tree::Edge;
+    use gorgon_petra_egui::host::App;
 
     // ===== TRIAGE (temporary, 2026-09-04) — delete before merge =====
     //
@@ -1433,9 +1511,29 @@ mod tests {
     /// that the handle's centre is *under the pointer*, and the arithmetic in
     /// `slider_value_at` is exact, so anything looser would pass with a frame
     /// of lag in it.
+    ///
+    /// It drives two applications: the catalog, and [`QuietPage`] holding
+    /// the same Slider page. Under the catalog alone this test stayed green
+    /// with that arm of `Host::picture_must_rebuild` answering `false` (found
+    /// 2026-12-13): the catalog's skeleton cell keeps a transition running,
+    /// so the frame-reuse path never ran, and the catalog answers
+    /// `ChangeSet::All`, which asks for a view mid-flight anyway. The
+    /// `QuietPage` run leaves the input path as the only thing that rebuilds
+    /// the picture, and it is the run that fails without the arm.
     #[test]
     fn the_slider_handle_is_painted_under_the_pointer_on_every_frame_of_a_drag() {
-        let mut cam = Camera::at_scale("Slider", 1.0);
+        the_handle_tracks_the_pointer(Camera::at_scale("Slider", 1.0));
+        the_handle_tracks_the_pointer(Camera::hosting(
+            QuietPage::on("Slider"),
+            "Slider, alone",
+            WINDOW,
+        ));
+    }
+
+    /// The drag of
+    /// [`the_slider_handle_is_painted_under_the_pointer_on_every_frame_of_a_drag`],
+    /// on `cam`.
+    fn the_handle_tracks_the_pointer<A: App>(mut cam: Camera<A>) {
         cam.live_motion();
         let rail = cam.rect("vol/row/rail");
         let handle = cam.rect("vol/row/rail/handle");

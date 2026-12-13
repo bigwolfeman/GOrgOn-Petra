@@ -939,14 +939,15 @@ mod tests {
     use crate::tree::{MarkShape, NodeKind, TextCursor, TextMark, TextRun, ViewNode};
 
     /// An editing code view shows its caret and no focus figure; a
-    /// read-only one, which has no caret, keeps the default bar.
+    /// read-only one, which has no caret, is a focusable region and wears
+    /// the ring inside its edge (`Role::is_region`).
     #[test]
     fn an_editing_code_view_marks_focus_with_its_caret_alone() {
         use crate::tree::FocusFigure;
         let editing = code_view("a.rs", 3, "rows".to_owned(), 1.0, None, true);
         assert_eq!(editing.semantics.focus_figure, FocusFigure::Quiet);
         let reading = code_view("a.rs", 3, "rows".to_owned(), 1.0, None, false);
-        assert_eq!(reading.semantics.focus_figure, FocusFigure::BarUnder);
+        assert_eq!(reading.semantics.focus_figure, FocusFigure::Border);
     }
 
     fn find<'a>(node: &'a ViewNode, key: &str) -> Option<&'a ViewNode> {

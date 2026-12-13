@@ -141,7 +141,10 @@ pub enum EditCommand {
         /// Below, or above.
         down: bool,
     },
-    /// Add a caret at `at`, or drop the selection holding it (Ctrl+click).
+    /// A caret at the end of every line each selection spans, and on its
+    /// last line at the selection's end (Shift+Alt+I).
+    AddCaretsToLineEnds,
+    /// Add a caret at `at`, or drop the selection holding it (Alt+click).
     ToggleCaret {
         /// Where.
         at: usize,

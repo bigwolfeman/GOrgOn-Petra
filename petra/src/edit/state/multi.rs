@@ -159,7 +159,32 @@ impl EditorState {
         self.moved()
     }
 
-    /// Ctrl+click: add a caret at `at`, or remove the selection that holds
+    /// Shift+Alt+I: a caret at the end of every line a selection spans but
+    /// its last, and one at the selection's end on its last line (none when
+    /// that end is the start of a line). Empty selections add nothing; with
+    /// none to add, nothing changes. The last caret is the primary.
+    pub(super) fn add_carets_to_line_ends(&mut self) -> Outcome {
+        let mut items = Vec::new();
+        for s in self.selections.iter().filter(|s| !s.is_empty()) {
+            let r = s.range();
+            let (first, last) = (self.buffer.line_of(r.start), self.buffer.line_of(r.end));
+            for line in first..last {
+                items.push(Selection::caret(self.buffer.line_end(line)));
+            }
+            if r.end > self.buffer.line_start(last) {
+                items.push(Selection::caret(r.end));
+            }
+        }
+        if items.is_empty() {
+            return Outcome::default();
+        }
+        let primary = items.len() - 1;
+        self.selections = Selections::from_vec(items, primary);
+        self.history.break_group();
+        self.moved()
+    }
+
+    /// Alt+click: add a caret at `at`, or remove the selection that holds
     /// it when more than one remains.
     pub(super) fn toggle_caret(&mut self, at: usize) -> Outcome {
         let at = self.buffer.floor_boundary(at);
@@ -381,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn carets_add_above_and_below_and_ctrl_click_toggles() {
+    fn carets_add_above_and_below_and_alt_click_toggles() {
         let mut s = state("abcdef\nab\nabcdef\nabcdef");
         s.apply(
             C::PlaceCaret {
@@ -413,6 +438,38 @@ mod tests {
             0,
         );
         assert_eq!(ranges(&s), vec![1..4, 8..9, 11..14]);
+    }
+
+    /// VS Code's rule: every spanned line's end, and the selection's own end
+    /// on its last line unless that end starts the line.
+    #[test]
+    // One selection is the case under test: a `Select` of one range.
+    #[allow(clippy::single_range_in_vec_init)]
+    fn carets_go_to_the_ends_of_the_selected_lines() {
+        let mut s = state("one\ntwo\nthree\nfour");
+        // `ne` .. `th`: three lines.
+        s.apply(
+            C::Select {
+                ranges: vec![1..10],
+            },
+            0,
+        );
+        s.apply(C::AddCaretsToLineEnds, 0);
+        assert_eq!(ranges(&s), vec![3..3, 7..7, 10..10]);
+        assert_eq!(s.selections().primary().head, 10);
+        s.apply(C::Insert("!".into()), 0);
+        assert_eq!(s.buffer().to_string(), "one!\ntwo!\nth!ree\nfour");
+        // A whole-line selection ends at the next line's start: that line
+        // takes no caret.
+        let mut s = state("a\nb\nc");
+        s.apply(C::Select { ranges: vec![0..4] }, 0);
+        s.apply(C::AddCaretsToLineEnds, 0);
+        assert_eq!(ranges(&s), vec![1..1, 3..3]);
+        // A bare caret has nothing to spread.
+        let mut s = state("a\nb");
+        s.apply(C::Select { ranges: vec![1..1] }, 0);
+        s.apply(C::AddCaretsToLineEnds, 0);
+        assert_eq!(ranges(&s), vec![1..1]);
     }
 
     #[test]

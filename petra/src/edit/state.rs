@@ -330,6 +330,7 @@ impl EditorState {
                 | EditCommand::SkipToNextMatch
                 | EditCommand::SelectAllMatches
                 | EditCommand::AddCaretVertical { .. }
+                | EditCommand::AddCaretsToLineEnds
                 | EditCommand::ToggleCaret { .. }
                 | EditCommand::ColumnSelect { .. }
                 | EditCommand::JumpToBracket
@@ -431,6 +432,7 @@ impl EditorState {
             EditCommand::SkipToNextMatch => self.skip_to_next_match(),
             EditCommand::SelectAllMatches => self.select_all_matches(),
             EditCommand::AddCaretVertical { down } => self.add_caret_vertical(down),
+            EditCommand::AddCaretsToLineEnds => self.add_carets_to_line_ends(),
             EditCommand::ToggleCaret { at } => self.toggle_caret(at),
             EditCommand::ColumnSelect { from, to } => self.column_select(from, to),
             EditCommand::JumpToBracket => self.jump_to_bracket(),
