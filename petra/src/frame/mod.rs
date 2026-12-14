@@ -12,7 +12,7 @@ pub mod reveal;
 pub mod rounding;
 pub mod viewport;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::Rect;
 use crate::layout::reuse::{FrameMemo, ReuseState, ReuseStats};
@@ -519,7 +519,55 @@ fn shares_a_line(a: &Placement, b: &Placement) -> bool {
 /// window is guaranteed to be a hard budget. And a root answering *smaller*
 /// than the window did not fill it: an app whose root is a stack around one
 /// short label rendered as a narrow column against the left edge.
+///
+/// A tree that mounts a container holding its overlays
+/// ([`crate::tree::Props::holds_overlays`]) is laid out more than once:
+/// the room each holder needs is read off where its overlays were placed and
+/// put in force for the next pass, until a pass reads back the room it was
+/// laid out with, at most [`crate::layout::hold::MAX_ROOM_PASSES`] times
+/// (`crate::layout::hold`). Every frame starts with no room in force, so the
+/// frame is a function of this call's inputs alone. A tree with no holder is
+/// laid out once. [`LayoutCtx::holding`] reports how many passes ran.
 pub fn petrify(
+    seq: u64,
+    tree: ValidatedTree<'_>,
+    ctx: &mut LayoutCtx<'_>,
+    viewport: Viewport,
+    transitions: TransitionActivity,
+) -> PetrifiedFrame {
+    use crate::layout::hold::{MAX_ROOM_PASSES, settle};
+    // Room left in force by the last frame is dropped, which invalidates its
+    // holders, and the memo that frame left was laid out with that room, so
+    // it cannot be carried into a pass laid out without it.
+    if ctx.cache.set_rooms(BTreeMap::new()) {
+        ctx.reuse = None;
+    }
+    let (frame, passes) = settle(|pass| {
+        if pass > 1 {
+            // The room moved since the memo's frame: nothing carries over.
+            ctx.reuse = None;
+        }
+        ctx.holding.begin();
+        let frame = petrify_pass(seq, tree, ctx, viewport, transitions);
+        if ctx.holding.is_empty() {
+            return (frame, true);
+        }
+        let needed = ctx.holding.needed();
+        if pass == MAX_ROOM_PASSES {
+            // Unsettled at the bound: keep the room this frame was laid out
+            // with in force, so the cache agrees with the frame returned.
+            return (frame, false);
+        }
+        let moved = ctx.cache.set_rooms(needed);
+        (frame, !moved)
+    });
+    ctx.holding.passes = passes;
+    frame
+}
+
+/// One layout pass of [`petrify`]: measure, place, resolve, digest, under the
+/// overlay room in force.
+fn petrify_pass(
     seq: u64,
     tree: ValidatedTree<'_>,
     ctx: &mut LayoutCtx<'_>,

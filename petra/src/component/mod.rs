@@ -668,6 +668,12 @@ fn state_on_layer(token: &str, panel: usize) -> Option<&'static str> {
 /// remove — or call this one. Registered in `registry/atoms.rs`:
 /// `catalog.rs` and a Lua `ui.seat_card{ node = … }` share one walk
 /// (`.agents/notes/implemented/architecture/2026-09-18-the-gallery-chrome-reaches-lua.md`).
+///
+/// A card shows its component at rest, so an overlay it mounts open is part
+/// of what is on show: the seat also makes the card's overlays hold their
+/// room ([`crate::tree::Props::holds_overlays`], set on the containers from
+/// the card down to each one), so an open menu, popover or tooltip takes
+/// room in the card instead of covering the next one.
 #[must_use]
 pub fn seat_card(mut card: ViewNode) -> ViewNode {
     card.children = card
@@ -675,7 +681,76 @@ pub fn seat_card(mut card: ViewNode) -> ViewNode {
         .into_iter()
         .map(|child| Arc::new(seated(ViewNode::clone(&child), 1)))
         .collect();
-    card
+    hold_overlays(card)
+}
+
+/// Make the containers under `node` hold the overlays they mount
+/// ([`crate::tree::Props::holds_overlays`]): each grows by the room an open
+/// overlay takes, and what comes after it moves down.
+///
+/// Every container on the way from `node` down to an overlay placed on the
+/// page ([`crate::tree::Anchor::on_the_page`]) holds it, except one that
+/// draws a box (a fill, a border, an outline or a shadow), whose box would
+/// grow around air. The innermost is the one that declares the overlay, the
+/// tightest box around trigger and overlay, so two specimens side by side
+/// each get their own room. The outer ones are there for when the innermost
+/// cannot grow: a parent that pins its size gives it no slack, and the room
+/// is made one level out (`crate::layout::hold`).
+///
+/// The walk does not enter a surface: no container inside an open overlay
+/// holds anything, and a flyout the overlay opens is held by the holder
+/// above the overlay. A container that declares `holds_overlays: false`
+/// keeps it.
+///
+/// For overlays shown open at rest (a catalog, a specimen sheet). A live
+/// overlay in an application should float, which is the default.
+/// Crate-private: an application that wants this sets the prop itself.
+#[must_use]
+pub(crate) fn hold_overlays(node: ViewNode) -> ViewNode {
+    hold_walk(node).0
+}
+
+/// [`hold_overlays`]'s walk: the node, and whether anything under it mounts
+/// an overlay placed on the page.
+fn hold_walk(mut node: ViewNode) -> (ViewNode, bool) {
+    if node.kind == NodeKind::Surface {
+        return (node, false);
+    }
+    let mut mounts = false;
+    node.children = node
+        .children
+        .into_iter()
+        .map(|child| {
+            if child.kind == NodeKind::Surface {
+                mounts |= child
+                    .props
+                    .anchor
+                    .as_ref()
+                    .is_some_and(crate::tree::Anchor::on_the_page);
+                return child;
+            }
+            let (child, under) = hold_walk(ViewNode::clone(&child));
+            mounts |= under;
+            Arc::new(child)
+        })
+        .collect();
+    let lays_out = matches!(
+        node.kind,
+        NodeKind::Stack | NodeKind::Grid | NodeKind::Overlay
+    );
+    if mounts && lays_out && !draws_a_box(&node) && node.props.holds_overlays.is_none() {
+        node.props.holds_overlays = Some(true);
+    }
+    (node, mounts)
+}
+
+/// Whether `node` paints a box of its own: a fill, a border, an outline or
+/// a shadow, in any interaction state.
+fn draws_a_box(node: &ViewNode) -> bool {
+    node.props.tokens.keys().any(|slot| {
+        let base = slot.split('@').next().unwrap_or(slot);
+        matches!(base, "background" | "border" | "outline" | "shadow")
+    })
 }
 
 /// Seat a column of cards on the ground it stands on: every card gets the

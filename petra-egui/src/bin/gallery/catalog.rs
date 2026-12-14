@@ -1110,6 +1110,12 @@ mod tests {
     /// routes by path rather than by hit test, so what `handle` needs is a
     /// frame from this tree, not a route that was actually found in it.
     fn frame_of(app: &mut Catalog) -> PetrifiedFrame {
+        frame_and_passes(app).0
+    }
+
+    /// [`frame_of`], and how many layout passes it took to settle its
+    /// overlay room.
+    fn frame_and_passes(app: &mut Catalog) -> (PetrifiedFrame, usize) {
         let root = app.view();
         // The shipped transition registry, as `Host::new` installs it: the
         // toggle page names `toggle-knob`, and a registry without it refuses
@@ -1119,13 +1125,87 @@ mod tests {
         let mut harness = Harness::new();
         let viewport = Viewport::new(Size::new(WINDOW[0], WINDOW[1]), ThemeMode::Dark);
         harness.scale = viewport.scale;
-        petrify(
+        let mut ctx = harness.ctx();
+        let frame = petrify(
             1,
             validated_with(&root, &registry),
-            &mut harness.ctx(),
+            &mut ctx,
             viewport,
             TransitionActivity::default(),
-        )
+        );
+        (frame, ctx.holding.passes)
+    }
+
+    /// Frame cost of a few pages, cold (a fresh cache per frame) and warm
+    /// (one cache across frames, as the host keeps it). Button, Data table
+    /// and Toggle hold no overlay; Popover, Menu and Tooltip do. The numbers
+    /// in the overlay-room note come from this probe. Run by hand, in
+    /// release:
+    /// `cargo test --release -p gorgon-petra-egui --bin gallery -- --ignored --nocapture frame_cost`.
+    #[test]
+    #[ignore = "a timing probe, run by hand"]
+    fn frame_cost_of_pages() {
+        fn median(mut v: Vec<f64>) -> f64 {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        }
+        let mut registry = Registry::with_vocabulary(standard_vocabulary());
+        gorgon_petra::anim::shipped_registry().declare_into(&mut registry);
+        for name in [
+            "Button",
+            "Data table",
+            "Toggle",
+            "Popover",
+            "Menu",
+            "Tooltip",
+        ] {
+            let mut app = Catalog::default();
+            let Some(index) = (0..app.roster.len()).find(|&i| {
+                app.page = i;
+                app.current().row.component == name
+            }) else {
+                continue;
+            };
+            app.page = index;
+            let root = app.view();
+            let viewport = Viewport::new(Size::new(WINDOW[0], WINDOW[1]), ThemeMode::Dark);
+            let mut cold = Vec::new();
+            for _ in 0..15 {
+                let mut harness = Harness::new();
+                harness.scale = viewport.scale;
+                let start = std::time::Instant::now();
+                let _ = petrify(
+                    1,
+                    validated_with(&root, &registry),
+                    &mut harness.ctx(),
+                    viewport,
+                    TransitionActivity::default(),
+                );
+                cold.push(start.elapsed().as_secs_f64() * 1e3);
+            }
+            let mut harness = Harness::new();
+            harness.scale = viewport.scale;
+            let mut warm = Vec::new();
+            let mut passes = 0;
+            for _ in 0..40 {
+                let mut ctx = harness.ctx();
+                let start = std::time::Instant::now();
+                let _ = petrify(
+                    1,
+                    validated_with(&root, &registry),
+                    &mut ctx,
+                    viewport,
+                    TransitionActivity::default(),
+                );
+                warm.push(start.elapsed().as_secs_f64() * 1e3);
+                passes = ctx.holding.passes;
+            }
+            println!(
+                "frame-cost {name:12} cold {:7.2} ms  warm {:7.2} ms  passes {passes}",
+                median(cold),
+                median(warm)
+            );
+        }
     }
 
     fn tree_contains_text(node: &ViewNode, needle: &str) -> bool {
@@ -1450,49 +1530,32 @@ mod tests {
     }
 
     /// A bubble a page shows mounted at rest (the bubble is the variant)
-    /// stays inside the card that holds it.
+    /// stays inside the card that holds it, on every page.
     ///
     /// An anchored overlay reserves no layout room, on purpose: a live
-    /// tooltip must not shove the page. So a cell that shows one open at
-    /// rest covers whatever lies under it: Content switcher's "List" bubble
-    /// sits on the Disabled heading below, Menu's open menus on the Disabled
-    /// and Sizes cards, Toggletip's bubble on its own helper line. The
-    /// pixels showed it; no frame test looked. The fix is one Petra layout
-    /// change (a container that counts the overlays it mounts at rest), not
-    /// a spacer per page, so the pages wait for it here.
+    /// tooltip must not shove the page. A card shows its component at rest,
+    /// so `seat_card` makes each container that declares an overlay hold it
+    /// (`Props::holds_overlays`): the container grows by the room the open
+    /// overlay takes. Until 2026-12-13 nothing did, and twelve pages covered
+    /// their own headings, the next card and the nav. The pixels showed it;
+    /// this test holds it from the frame record.
     #[test]
     fn every_bubble_shown_at_rest_stays_inside_its_card() {
         use gorgon_petra::tree::Role;
+        // Every overlay, a flyout inside an open menu included.
         fn overlays(node: &ViewNode, path: &str, out: &mut Vec<String>) {
             for child in &node.children {
                 let path = format!("{path}/{}", child.key.as_str());
                 if child.semantics.role == Some(Role::Overlay) {
-                    out.push(path);
-                } else {
-                    overlays(child, &path, out);
+                    out.push(path.clone());
                 }
+                overlays(child, &path, out);
             }
         }
-        // Pages whose open bubbles still leave their card. Each one is a
-        // known defect, not a licence: the test fails when a listed page
-        // comes clean, so the list only shrinks.
-        const STILL_SPILLING: [&str; 12] = [
-            "Calendar (compound)",
-            "Combobox (compound)",
-            "Command (compound)",
-            "Content switcher",
-            "Context menu",
-            "Menu",
-            "Menu buttons",
-            "Menubar",
-            "Popover",
-            "Selection palette (compound)",
-            "Toggletip",
-            "Tooltip",
-        ];
         let mut app = Catalog::default();
         let mut spilling = Vec::new();
-        let mut unexpected = Vec::new();
+        let mut unsettled = Vec::new();
+        let mut held = 0;
         for index in 0..app.roster.len() {
             app.page = index;
             if !app.current().is_built() {
@@ -1500,7 +1563,12 @@ mod tests {
             }
             let page = app.current().row.component;
             let column = app.page_body();
-            let frame = frame_of(&mut app);
+            let (frame, passes) = frame_and_passes(&mut app);
+            // A frame that used every pass stopped at the bound, not at a
+            // settled room: its overlays sit wherever the last pass left them.
+            if passes >= gorgon_petra::layout::hold::MAX_ROOM_PASSES {
+                unsettled.push(format!("{page}: {passes} passes"));
+            }
             let rect = |path: &str| {
                 let tail = format!("/{path}");
                 frame
@@ -1509,7 +1577,6 @@ mod tests {
                     .find(|p| p.id.ends_with(&tail))
                     .map(|p| p.rect)
             };
-            let mut bad = Vec::new();
             for card in &column.children {
                 let card_path = format!("page-with-sections/{}", card.key.as_str());
                 let Some(outer) = rect(&card_path) else {
@@ -1519,32 +1586,22 @@ mod tests {
                 overlays(card, &card_path, &mut found);
                 for path in found {
                     let Some(r) = rect(&path) else { continue };
+                    held += 1;
                     let inside = r.x >= outer.x - 0.5
                         && r.y >= outer.y - 0.5
                         && r.x + r.w <= outer.x + outer.w + 0.5
                         && r.y + r.h <= outer.y + outer.h + 0.5;
                     if !inside {
-                        bad.push(format!("`{path}` at {r:?} leaves {outer:?}"));
+                        spilling.push(format!("{page}: `{path}` at {r:?} leaves {outer:?}"));
                     }
                 }
             }
-            if bad.is_empty() {
-                assert!(
-                    !STILL_SPILLING.contains(&page),
-                    "{page} came clean: take it off STILL_SPILLING"
-                );
-            } else if STILL_SPILLING.contains(&page) {
-                spilling.push(page);
-            } else {
-                unexpected.push(format!("{page}: {}", bad.join("; ")));
-            }
         }
-        assert!(unexpected.is_empty(), "{}", unexpected.join("\n"));
-        assert_eq!(
-            spilling.len(),
-            STILL_SPILLING.len(),
-            "a listed page is not in the catalog: {spilling:?}"
-        );
+        assert!(spilling.is_empty(), "{}", spilling.join("\n"));
+        assert!(unsettled.is_empty(), "{}", unsettled.join("\n"));
+        // The twelve pages that spilled until 2026-12-13 show more than one
+        // bubble each, so a walk that found none is a broken walk.
+        assert!(held > 12, "only {held} bubbles were found at rest");
     }
 
     #[test]

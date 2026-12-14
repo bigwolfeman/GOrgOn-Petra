@@ -5,7 +5,7 @@ use gorgon_petra::input::InputEvent;
 use gorgon_petra::tree::ViewNode;
 
 use super::Page;
-use super::common::{body, column, dismissed_under, path_has, row, sp};
+use super::common::{body, column, dismissed_under, path_has, sp, thirds};
 
 /// The key `menu` anchors to: its trigger must be a sibling with this key.
 const TRIGGER: &str = "trigger";
@@ -170,7 +170,12 @@ impl Page for Menu {
                 vec![
                     column("mn-pair", None, pair),
                     heading("variants-title", "The documented modifiers and sub-parts"),
-                    row(
+                    // Five open menus side by side are wider than the
+                    // column, so they sit three and two, in one set of
+                    // tracks. A row of five gave each cell less than its
+                    // menu, and no cell could grow without taking the
+                    // width another one needs.
+                    thirds(
                         "mn-variants",
                         sp("spacing.lg"),
                         vec![
@@ -245,6 +250,12 @@ impl Page for Menu {
                                     ),
                                 ],
                             ),
+                        ],
+                    ),
+                    thirds(
+                        "mn-variants-more",
+                        sp("spacing.lg"),
+                        vec![
                             // T050 `menu-item-group`: a labelled column
                             // of rows inside the menu.
                             column(

@@ -11,6 +11,7 @@
 pub mod constraints;
 pub mod extents;
 pub mod grid;
+pub mod hold;
 pub mod leaf;
 pub mod overlay;
 pub mod overlay_surface;
@@ -372,6 +373,12 @@ impl ScrollStack {
     pub fn depth(&self) -> usize {
         self.0.len()
     }
+
+    /// Every enclosing `scroll`, outermost first.
+    #[must_use]
+    pub fn frames(&self) -> &[ScrollFrame] {
+        &self.0
+    }
 }
 
 /// Everything a negotiation pass carries.
@@ -436,6 +443,11 @@ pub struct LayoutCtx<'a> {
     /// Where one [`crate::frame::petrify`] spent its wall-clock time, when
     /// the host installed a clock. `None` costs nothing and records nothing.
     pub profile: Option<PhaseProfile>,
+    /// What the placement walk learned about the containers that hold their
+    /// overlays ([`crate::tree::Props::holds_overlays`]), and how many passes
+    /// the last frame took to settle their room. Start it empty
+    /// ([`hold::Holding::default`]); [`crate::frame::petrify`] maintains it.
+    pub holding: hold::Holding,
 }
 
 /// The wall-clock split of one [`crate::frame::petrify`], in seconds.
@@ -531,6 +543,35 @@ impl LayoutCtx<'_> {
     #[must_use]
     pub fn padding(&self, reference: &Option<InsetRefs>) -> Insets {
         crate::tree::props::resolve_insets(self.theme, reference)
+    }
+
+    /// What a flow container at `path` insets its children by: its declared
+    /// padding, plus the overlay room in force when it holds its overlays
+    /// ([`crate::tree::Props::holds_overlays`], [`hold`]).
+    ///
+    /// The one read `stack`, `grid` and `overlay` take in both `measure` and
+    /// `place`, so a holder's room grows its measured size and moves its
+    /// content by the same amount. A node that holds nothing pays one flag
+    /// read; the id is built only for a holder while some room is in force.
+    #[must_use]
+    pub fn insets(&self, node: &ViewNode, path: &KeyPath) -> Insets {
+        let padding = self.padding(&node.props.padding);
+        if node.props.holds_overlays != Some(true) || !self.cache.has_rooms() {
+            return padding;
+        }
+        let id = path.id();
+        // While the walk places this holder, the room it can spend; while
+        // anything measures it, the room it asks for.
+        let room = self
+            .holding
+            .laying_out(&id)
+            .unwrap_or_else(|| self.cache.room(&id));
+        Insets {
+            top: padding.top + room.top,
+            right: padding.right + room.right,
+            bottom: padding.bottom + room.bottom,
+            left: padding.left + room.left,
+        }
     }
 
     /// Run `f` with `frame` as the innermost enclosing scroll.
@@ -1216,7 +1257,27 @@ fn place_node(
     // measured under the scale its slot carries. Restored after, because a
     // sibling's slot carries its own.
     let outer_text_scale = std::mem::replace(&mut ctx.text_scale, slot.text_scale);
+    // A holder opens an entry its overlays add their rects to (`hold`), on
+    // every walk, so a harvest lays its content out exactly as the real walk
+    // does; only the real walk keeps a record. The room in force is spent
+    // only as far as the parent gave the holder slack for it: a parent that
+    // pins the holder's size gets the content at its natural size and the
+    // overlay is passed out to the next holder.
+    let holds = holds_overlays(node);
+    if holds {
+        let id = path.id();
+        let room = ctx.cache.room(&id);
+        let real = ctx.anchors.harvest.is_none();
+        ctx.holding.enter(id, slot.rect, slot.clip, room, real);
+        if room != Insets::NONE {
+            let spend = room_to_spend(node, ctx, path, room, slot.rect.size());
+            ctx.holding.lay_out_with(spend);
+        }
+    }
     let caret = place_kind(node, ctx, path, slot, sink);
+    if holds {
+        ctx.holding.leave();
+    }
     ctx.text_scale = outer_text_scale;
     if let Some(state) = ctx.reuse.as_mut() {
         state.leave();
@@ -1263,6 +1324,50 @@ fn place_node(
         sink.note_slot(index, slot);
     }
     path.pop();
+}
+
+/// How much of `room` the holder `node` can spend in a slot of `given`:
+/// what is left after its content at its natural size, on each axis
+/// ([`hold::spendable`]).
+///
+/// The content is measured with no room, which is what the walk has in
+/// force for the holder it just entered. Its width is its natural width;
+/// its height is its height at the width left once the room across is
+/// spent, so content that wraps is measured wrapped. Unclamped and
+/// uncached: the holder's own constraints and its cached sizes are what
+/// it asked for with the room, not what its content needs without it.
+/// Runs only for a holder with room in force.
+fn room_to_spend(
+    node: &ViewNode,
+    ctx: &mut LayoutCtx<'_>,
+    path: &mut KeyPath,
+    room: Insets,
+    given: Size,
+) -> Insets {
+    let natural = measure_kind(node, ctx, path, SizeProposal::unspecified());
+    let across = hold::spendable(room, given, natural);
+    let width = (given.w - across.left - across.right).max(0.0);
+    let wrapped = measure_kind(
+        node,
+        ctx,
+        path,
+        SizeProposal {
+            horizontal: Proposal::Exact(width),
+            vertical: Proposal::Unspecified,
+        },
+    );
+    hold::spendable(room, given, Size::new(natural.w, wrapped.h))
+}
+
+/// Whether `node` holds its overlays: it declares
+/// [`crate::tree::Props::holds_overlays`] and is a kind that reads its
+/// insets through [`LayoutCtx::insets`].
+pub(crate) fn holds_overlays(node: &ViewNode) -> bool {
+    node.props.holds_overlays == Some(true)
+        && matches!(
+            node.kind,
+            NodeKind::Stack | NodeKind::Grid | NodeKind::Overlay
+        )
 }
 
 /// What a word may start after besides whitespace, for

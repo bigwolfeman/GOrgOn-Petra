@@ -48,7 +48,7 @@ pub fn measure(
     // never a `Give` `concede` can raid. `Proposal::shrink` passes an open
     // probe through unchanged, so `Zero`/`Unbounded` measurement still answers
     // truthfully about the padded budget, not the whole rect.
-    let padding = ctx.padding(&node.props.padding);
+    let padding = ctx.insets(node, path);
     let cross = proposal
         .axis(main.cross())
         .shrink(padding.along(main.cross()));
@@ -187,7 +187,7 @@ fn arrange(node: &ViewNode, ctx: &mut LayoutCtx<'_>, path: &mut KeyPath, rect: R
     // already applies to itself a few lines down, and a genuine collapse
     // (the box smaller than its own declared insets) is flagged exactly the
     // way a spacing collapse already is, via `padding_collapsed` below.
-    let padding = ctx.padding(&node.props.padding);
+    let padding = ctx.insets(node, path);
     let padding_collapsed = (rect.w - padding.left - padding.right) < -FIT_EPSILON
         || (rect.h - padding.top - padding.bottom) < -FIT_EPSILON;
     let content = rect.inset_edges(padding);
@@ -289,6 +289,14 @@ fn arrange(node: &ViewNode, ctx: &mut LayoutCtx<'_>, path: &mut KeyPath, rect: R
         .map(|(taken, &extent)| Size::from_axes(main, extent, taken.across(main).min(cross_extent)))
         .collect();
     let lines = FirstLines::of(node, ctx, path, main, align, &settled);
+    // Overlay room hangs outside the cross-axis alignment
+    // (`crate::layout::hold`): a child aligned against the cross extent is
+    // aligned by its box without its room, inside the band the room leaves,
+    // and its room hangs off that box. So a menu held open below one cell of
+    // a centred row grows the row without lifting that cell's trigger off
+    // its neighbours' line. All zero when no child holds room.
+    let hangs = Hangs::of(node, ctx, path, main, align, &plan.taken);
+    let band = (cross_extent - hangs.lead - hangs.trail).max(0.0);
     let mut rects = Vec::with_capacity(node.children.len());
     for (i, child) in node.children.iter().enumerate() {
         let extent = extents[i];
@@ -296,6 +304,20 @@ fn arrange(node: &ViewNode, ctx: &mut LayoutCtx<'_>, path: &mut KeyPath, rect: R
         // child (CSS `align-self`); absent, the container's `align` decides,
         // which is the only behaviour a `stack` had before the field existed.
         let child_align = child.props.align_self.unwrap_or(align);
+        if let Some((lead, trail)) = hangs.of_child(i) {
+            let boxed = match child_align {
+                Align::Stretch => child.constraints.axis(main.cross()).clamp(band).min(band),
+                _ => (plan.taken[i].across(main) - lead - trail).clamp(0.0, band),
+            };
+            let offset = hangs.lead + child_align.offset(band, boxed) - lead;
+            let across = boxed + lead + trail;
+            rects.push(match main {
+                Axis::Horizontal => Rect::new(cursor, content.y + offset, extent, across),
+                Axis::Vertical => Rect::new(content.x + offset, cursor, across, extent),
+            });
+            cursor += extent + gap + spread;
+            continue;
+        }
         let across = match child_align {
             // Stretch fills the cross extent, but a declared maximum on the
             // child's own cross axis still wins (2026-08-22: constraints beat
@@ -411,9 +433,137 @@ fn widest_across(
 ) -> f32 {
     let align = node.props.align.unwrap_or_default();
     let lines = FirstLines::of(node, ctx, path, main, align, sizes);
-    sizes.iter().enumerate().fold(0.0f32, |acc, (i, size)| {
-        acc.max(lines.shift(i).unwrap_or(0.0) + size.across(main))
-    })
+    let hangs = Hangs::of(node, ctx, path, main, align, sizes);
+    let mut plain = 0.0f32;
+    for (i, size) in sizes.iter().enumerate() {
+        if hangs.of_child(i).is_none() {
+            plain = plain.max(lines.shift(i).unwrap_or(0.0) + size.across(main));
+        }
+    }
+    if hangs.any() {
+        plain.max(hangs.lead + hangs.band + hangs.trail)
+    } else {
+        plain
+    }
+}
+
+/// The overlay room a stack's children hang off their cross-axis alignment
+/// (`crate::layout::hold`).
+///
+/// A child aligned against the stack's cross extent (`Center`, `End`,
+/// `Stretch`) is aligned by its box without its room, and its room hangs
+/// off that box. Its room is its own and that of every holder inside it
+/// ([`crate::layout::MeasureCache::room_within`]): a cell's room usually
+/// belongs to the trigger-and-menu pair inside it. Room inside a child
+/// counts on the side it takes, which is right for a holder at that end of
+/// the child's flow; a holder in the middle of a column hangs its room off
+/// one end instead of the middle. The stack's cross extent is the band the boxes need, plus
+/// on each side as far as the deepest hang reaches past that band from
+/// where its child sits in it. A child aligned to the leading edge
+/// (`Start`, `FirstLine`) keeps its room inside its own slot, where it was:
+/// hanging it would push every sibling along by the room one specimen's
+/// overlay takes.
+struct Hangs {
+    /// Per child: its (leading, trailing) cross room when it is aligned in
+    /// the band, `None` when it is laid out as before. Empty when no child
+    /// has room.
+    each: Vec<Option<(f32, f32)>>,
+    /// The cross extent the boxes need, room aside.
+    band: f32,
+    /// How far the deepest hang reaches before the band.
+    lead: f32,
+    /// How far the deepest hang reaches past the band.
+    trail: f32,
+}
+
+impl Hangs {
+    /// `sizes` are the children's sizes, room included.
+    fn of(
+        node: &ViewNode,
+        ctx: &LayoutCtx<'_>,
+        path: &mut KeyPath,
+        main: Axis,
+        align: Align,
+        sizes: &[Size],
+    ) -> Self {
+        let mut hangs = Self {
+            each: Vec::new(),
+            band: 0.0,
+            lead: 0.0,
+            trail: 0.0,
+        };
+        if !ctx.cache.has_rooms() {
+            return hangs;
+        }
+        let aligned_as = |child: &ViewNode| child.props.align_self.unwrap_or(align);
+        let in_band = |child: &ViewNode| {
+            matches!(
+                aligned_as(child),
+                Align::Center | Align::End | Align::Stretch
+            )
+        };
+        let mut any = false;
+        let mut each = Vec::with_capacity(node.children.len());
+        for (i, child) in node.children.iter().enumerate() {
+            if !in_band(child) {
+                each.push(None);
+                continue;
+            }
+            path.push(child.key.clone());
+            let room = ctx.cache.room_within(&path.id());
+            path.pop();
+            let (lead, trail) = match main {
+                Axis::Horizontal => (room.top, room.bottom),
+                Axis::Vertical => (room.left, room.right),
+            };
+            // Never more room than the child measured: holders nested in
+            // one another, or side by side, can share theirs.
+            let across = sizes.get(i).map_or(0.0, |s| s.across(main));
+            let (lead, trail) = if lead + trail > across && lead + trail > 0.0 {
+                let share = across / (lead + trail);
+                (lead * share, trail * share)
+            } else {
+                (lead, trail)
+            };
+            any |= lead > 0.0 || trail > 0.0;
+            each.push(Some((lead, trail)));
+        }
+        if !any {
+            return hangs;
+        }
+        let boxed = |i: usize, (lead, trail): (f32, f32)| {
+            (sizes.get(i).map_or(0.0, |s| s.across(main)) - lead - trail).max(0.0)
+        };
+        for (i, hang) in each.iter().enumerate() {
+            if let Some(hang) = *hang {
+                hangs.band = hangs.band.max(boxed(i, hang));
+            }
+        }
+        for (i, (hang, child)) in each.iter().zip(&node.children).enumerate() {
+            let Some((lead, trail)) = *hang else {
+                continue;
+            };
+            let (at, size) = match aligned_as(child) {
+                Align::Stretch => (0.0, hangs.band),
+                other => {
+                    let size = boxed(i, (lead, trail));
+                    (other.offset(hangs.band, size), size)
+                }
+            };
+            hangs.lead = hangs.lead.max(lead - at);
+            hangs.trail = hangs.trail.max(at + size + trail - hangs.band);
+        }
+        hangs.each = each;
+        hangs
+    }
+
+    fn any(&self) -> bool {
+        !self.each.is_empty()
+    }
+
+    fn of_child(&self, i: usize) -> Option<(f32, f32)> {
+        self.each.get(i).copied().flatten()
+    }
 }
 
 /// How far below its own top edge `child`'s first line of text centres, when

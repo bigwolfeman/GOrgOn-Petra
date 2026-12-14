@@ -94,10 +94,12 @@ impl Default for CommandCompoundPage {
             mode_surface: None,
         };
         let mut state = CommandCompound::init(&props);
-        // Open at rest, through the real intent, so the resting picture is
-        // the overlay rather than the closed stack every other frame-wide
-        // overlay page already photographs from rest.
-        CommandCompound::update(&mut state, Intent::Open);
+        // Shut at rest, as every other frame-wide overlay page rests. The
+        // palette is centred in the window (`Anchor::Viewport`), so open it
+        // sat on this card's own action row, and no card can hold a box the
+        // window places
+        // (`.agents/notes/implemented/architecture/2026-12-13-overlays-shown-at-rest-reserve-their-room.md`).
+        // "Open command" opens it, through the real intent.
         CommandCompound::update(
             &mut state,
             Intent::ToggleFavorite {

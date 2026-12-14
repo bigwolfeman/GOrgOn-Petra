@@ -722,6 +722,19 @@ impl Anchor {
         matches!(self, Self::Node { .. } | Self::Sibling { .. })
     }
 
+    /// Whether this anchor places its surface against a spot on the page
+    /// (a node, or a point) rather than against the window (its centre or
+    /// an edge). Such a surface is what a container that holds its overlays
+    /// holds ([`Props::holds_overlays`]); a modal or a docked bar is placed
+    /// against the window and no container holds it.
+    #[must_use]
+    pub fn on_the_page(&self) -> bool {
+        matches!(
+            self,
+            Self::Node { .. } | Self::Sibling { .. } | Self::Point { .. }
+        )
+    }
+
     /// The `(edge, align, offset)` a node anchor declares; `None` for an
     /// anchor that names no node.
     #[must_use]
@@ -1190,6 +1203,32 @@ pub struct Props {
     /// content passes under it. Inert outside a two-axis `scroll`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
+    /// Reserve room for the overlays this container mounts.
+    ///
+    /// An anchored `surface` floats: it takes no room in the flow, so an
+    /// open menu covers what lies under it and opening it shifts nothing.
+    /// That is right for a live overlay and wrong for one shown open at
+    /// rest, where the open overlay is the thing on show. With this set,
+    /// the container grows by how far its overlays reach past its own box,
+    /// on each side, so what comes after it moves out of the way and the
+    /// overlays land inside it. The overlays are still placed by the anchor
+    /// ladder against the window; the room follows wherever they land,
+    /// settled by a bounded number of layout passes
+    /// (`crate::layout::hold`).
+    ///
+    /// Held are the surfaces placed on the page ([`Anchor::on_the_page`]:
+    /// a node or a point), not a modal or a docked bar. The nearest holder
+    /// above such a surface holds it, through any page-placed surface
+    /// between them, so a flyout open at rest beside its open menu takes
+    /// room too; what a modal or a docked bar mounts is held by nothing. A
+    /// holder spends its room only as far as its parent gave it slack, so a
+    /// parent that pins its size never squeezes its content, and a holder
+    /// left short passes its overlays to the next holder out. Read on
+    /// `stack`, `grid` and `overlay` nodes; inert on every other kind. Off
+    /// by default, so a live overlay in an application never moves the
+    /// page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holds_overlays: Option<bool>,
     /// Total row count of a `collection`, including unmaterialized rows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_count: Option<usize>,

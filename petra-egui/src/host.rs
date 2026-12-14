@@ -1924,6 +1924,7 @@ impl<A: App> Host<A> {
             reuse: None,
             anchors: AnchorRects::new(),
             profile: profile.as_ref().map(|p| PhaseProfile::new(p.petrify.clock)),
+            holding: gorgon_petra::layout::hold::Holding::default(),
         };
         // The dirty set is derived per call, not per pass: a focus
         // correction moved `self.state` since the last call, and the memo
@@ -2008,6 +2009,7 @@ impl<A: App> Host<A> {
             reuse: None,
             anchors: AnchorRects::new(),
             profile: None,
+            holding: gorgon_petra::layout::hold::Holding::default(),
         };
         let full = petrify(
             frame.seq,

@@ -3,14 +3,14 @@
 -- Ported by hand from `page/menu.rs`'s `Menu::body()`, at the page's
 -- default state (`open = false`, the `#[derive(Default)]` bool default):
 -- the live menu is not mounted, only its trigger button, and the T050
--- variant row under it is static:
+-- variant grids under it are static:
 --
 --   section("menu", "Menu", vec![body(
 --       "mn", sp("spacing.md"),
 --       vec![
 --           column("mn-pair", None, vec![button(TRIGGER, "Actions")]),
 --           heading("variants-title", "The documented modifiers and sub-parts"),
---           row("mn-variants", sp("spacing.lg"), vec![
+--           thirds("mn-variants", sp("spacing.lg"), vec![
 --               column("v-border", sp("spacing.sm"), vec![
 --                   text("v-border-title", "--border"),
 --                   button(TRIGGER, "Actions"),
@@ -29,6 +29,8 @@
 --                   menu("v-menu-selectable", "View", vec![
 --                       menu_item_selectable("v-sel-0", "Keep", None, false),
 --                       menu_item_selectable("v-sel-1", "Share", Some(IconMark::Check), true)])]),
+--           ]),
+--           thirds("mn-variants-more", sp("spacing.lg"), vec![
 --               column("v-group", sp("spacing.sm"), vec![
 --                   text("v-group-title", "menu-item-group"),
 --                   button(TRIGGER, "Actions"),
@@ -60,7 +62,7 @@ return ui.section({
         ui.button({ key = "trigger", label = "Actions" }),
       }),
       ui.heading({ key = "variants-title", label = "The documented modifiers and sub-parts" }),
-      common.row("mn-variants", "spacing.lg", {
+      common.thirds("mn-variants", "spacing.lg", {
         common.column("v-border", "spacing.sm", {
           ui.text({ key = "v-border-title", label = "--border" }),
           ui.button({ key = "trigger", label = "Actions" }),
@@ -97,6 +99,8 @@ return ui.section({
             },
           }),
         }),
+      }),
+      common.thirds("mn-variants-more", "spacing.lg", {
         common.column("v-group", "spacing.sm", {
           ui.text({ key = "v-group-title", label = "menu-item-group" }),
           ui.button({ key = "trigger", label = "Actions" }),

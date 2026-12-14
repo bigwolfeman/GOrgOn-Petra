@@ -39,7 +39,7 @@ pub fn measure(
     // padding already spent. Added back onto the reported size afterward, so
     // the grid's own measured extent already accounts for its padding —
     // exactly parallel to how it already accounts for spacing.
-    let padding = ctx.padding(&node.props.padding);
+    let padding = ctx.insets(node, path);
     let column_spacing = ctx.spacing(&node.props.column_spacing);
     let row_spacing = ctx.spacing(&node.props.row_spacing);
     let flow = Flow::seat(&node.children, ncols, node.props.rows.len());
@@ -88,7 +88,7 @@ pub fn place(
     // Padding insets what the grid offers its children; the grid's own
     // placed rect below stays `slot.rect`, unmodified by its own padding
     // (padding is inside the box, not around it).
-    let padding = ctx.padding(&node.props.padding);
+    let padding = ctx.insets(node, path);
     let column_spacing = ctx.spacing(&node.props.column_spacing);
     let row_spacing = ctx.spacing(&node.props.row_spacing);
     let content = slot.rect.inset_edges(padding);

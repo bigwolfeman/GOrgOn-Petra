@@ -51,10 +51,16 @@ pub struct Menubar {
     flyout: bool,
 }
 
+/// Rests with every menu shut. The bar docks to the window's top edge, so
+/// its menus hang from the window, over the page's index, not from the card:
+/// no card can hold them, and a menu open at rest covered the first five
+/// index rows. They are the window's live overlays, as in an application,
+/// and a press on a label opens one
+/// (`.agents/notes/implemented/architecture/2026-12-13-overlays-shown-at-rest-reserve-their-room.md`).
 impl Default for Menubar {
     fn default() -> Self {
         Self {
-            open: Some(Open::File),
+            open: None,
             flyout: false,
         }
     }
@@ -322,11 +328,17 @@ mod tests {
     }
 
     #[test]
-    fn default_rests_on_file_with_the_open_recent_flyout() {
-        let tree = Menubar::default().body();
+    fn rest_is_shut_and_a_press_on_file_opens_it_without_the_flyout() {
+        let mut page = Menubar::default();
+        assert!(
+            find(&page.body(), FILE_MENU).is_none(),
+            "every menu is shut at rest"
+        );
+        assert!(page.handle(&press(), "/page/menubar/content/mb-file"));
+        let tree = page.body();
         assert!(
             find(&tree, FILE_MENU).is_some(),
-            "File's menu is open at rest"
+            "a press on File opens its menu"
         );
         assert!(
             find(&tree, RECENT_FLYOUT).is_none(),

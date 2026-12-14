@@ -166,9 +166,38 @@ pub fn place(
     // See the module doc: the walk's window is "the window" a surface must
     // never render outside of — never the cell its flow parent offered.
     let viewport = slot.window;
+    // A surface a holder holds is part of the page, and the page scrolls to
+    // show it: along an axis an enclosing `scroll` scrolls, the window's
+    // edge does not bound it, so the ladder never flips or shifts it there.
+    // Otherwise the room would feed back into the ladder: room moves the
+    // trigger toward the window's edge, the overlay flips, the room moves
+    // to the other side, and the next pass moves the trigger again
+    // (`crate::layout::hold`). It also keeps the room still while the page
+    // scrolls.
+    //
+    // For the same reason it is placed against its anchor's whole rect, not
+    // the part a `scroll` leaves showing, and it is cut by the clip over the
+    // page rather than drawn over whatever lies past the port.
+    let page_clip = surface
+        .anchor
+        .on_the_page()
+        .then(|| ctx.holding.page_clip())
+        .flatten();
+    let viewport = if page_clip.is_some() {
+        along_the_scrolls(viewport, ctx.scroll.frames())
+    } else {
+        viewport
+    };
 
     settle_sibling_in_rows(surface.anchor, path, ctx, &*sink);
-    let mut plan = anchor_placement(surface.anchor, path, viewport, natural, ctx);
+    let mut plan = anchor_placement(
+        surface.anchor,
+        path,
+        viewport,
+        natural,
+        page_clip.is_some(),
+        ctx,
+    );
     // `Fit::Anchor`: a list box is as broad as the field that opened it
     // (`contracts/anchored-placement.md` §4, "Fit"). The anchor's rect is
     // only known once the plan has harvested it, and the cross-axis origin
@@ -182,7 +211,14 @@ pub fn place(
         && broadened != natural
     {
         natural = broadened;
-        plan = anchor_placement(surface.anchor, path, viewport, natural, ctx);
+        plan = anchor_placement(
+            surface.anchor,
+            path,
+            viewport,
+            natural,
+            page_clip.is_some(),
+            ctx,
+        );
     }
 
     let x = clamp_axis(plan.x, natural.w, viewport.x, viewport.w, surface.clamp);
@@ -222,7 +258,7 @@ pub fn place(
         kind: node.kind,
         rect,
         z: z_slot.z,
-        clip: rect,
+        clip: page_clip.map_or(rect, |page| rect.intersect(page)),
         opacity: z_slot.opacity,
         paint: PaintState {
             content_hash: 0,
@@ -257,9 +293,28 @@ pub fn place(
     // clipping; it is offered exactly the clamped, padded interior, the
     // same "children are offered the box minus padding, never more" rule
     // this module's padding support follows throughout.
-    let content_slot = z_slot.with_rect(content_rect).with_clip(rect);
+    //
+    // A held surface is the exception that proves it: it is on the page, so
+    // the page's clip still cuts it (`page_clip` above).
+    let content_slot = z_slot
+        .with_rect(content_rect)
+        .with_clip(page_clip.map_or(rect, |page| rect.intersect(page)));
+
+    // A surface placed against a spot on the page (a node or a point) is
+    // held by the nearest container above it that holds its overlays,
+    // through any surface between them, so a flyout open at rest takes room
+    // as its menu does. The holder grows to take this rect on the next pass
+    // (`crate::layout::hold`). The real walk only: a harvest walk records
+    // nothing.
+    let on_the_page = surface.anchor.on_the_page();
+    if on_the_page && ctx.anchors.harvest.is_none() {
+        ctx.holding.hold(rect);
+    }
 
     sink.enter(me);
+    // A surface placed against the window (a modal, a docked bar) is not on
+    // the page, and neither is what it mounts: no holder holds its content.
+    let set_aside = (!on_the_page).then(|| ctx.holding.set_aside());
     // A surface is anchored in viewport coordinates: no ancestor `scroll`
     // has moved `content_slot`, so no ancestor `scroll` may claim to be the
     // scroll context of what is inside it either (`LayoutCtx::outside_scroll`).
@@ -268,6 +323,9 @@ pub fn place(
             crate::layout::place(child, ctx, path, content_slot, sink);
         }
     });
+    if let Some(open) = set_aside {
+        ctx.holding.restore(open);
+    }
     sink.leave();
     caret
 }
@@ -791,6 +849,7 @@ fn anchor_placement(
     path: &KeyPath,
     viewport: Rect,
     natural: Size,
+    whole_anchor: bool,
     ctx: &LayoutCtx<'_>,
 ) -> AnchorPlan {
     let centred = AnchorPlan {
@@ -842,7 +901,13 @@ fn anchor_placement(
             let Some(harvested) = ctx.anchors.get(&id) else {
                 unreachable!("resolve_anchor_kind returned Node only for a harvested id")
             };
-            let anchor_rect = harvested.visible();
+            // A held surface is page content: it points at its anchor
+            // wherever the page has scrolled it to (`place`).
+            let anchor_rect = if whole_anchor {
+                harvested.rect
+            } else {
+                harvested.visible()
+            };
             let offset = ctx.spacing(&terms.offset.cloned());
             let main = main_axis_placement(terms.edge, anchor_rect, offset);
             let cross = cross_axis_placement(terms.edge, terms.align, anchor_rect, natural);
@@ -1406,6 +1471,37 @@ fn collect_surface_scopes(
         collect_surface_scopes(child, path, out);
     }
     path.pop();
+}
+
+/// `window` without bound along every axis one of `frames` scrolls.
+fn along_the_scrolls(window: Rect, frames: &[crate::layout::ScrollFrame]) -> Rect {
+    /// Far enough that no overlay reaches it, near enough that the ladder's
+    /// arithmetic stays exact in `f32`.
+    const FAR: f32 = 1.0e6;
+    let (mut across, mut down) = (false, false);
+    for frame in frames {
+        let both = frame.props.cross_scroll;
+        match frame.props.axis {
+            Axis::Horizontal => {
+                across = true;
+                down |= both;
+            }
+            Axis::Vertical => {
+                down = true;
+                across |= both;
+            }
+        }
+    }
+    let mut out = window;
+    if across {
+        out.x -= FAR;
+        out.w += 2.0 * FAR;
+    }
+    if down {
+        out.y -= FAR;
+        out.h += 2.0 * FAR;
+    }
+    out
 }
 
 #[cfg(test)]

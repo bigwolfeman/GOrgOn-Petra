@@ -2,8 +2,9 @@
 --
 -- Ported by hand from `page/command_compound.rs`'s
 -- `CommandCompoundPage::body()`, at the page's default state: `init`, then
--- `Open`, then `ToggleFavorite { id: "rebuild" }`. A registry row never
--- calls `Compound::init`, so that resting state is named directly.
+-- `ToggleFavorite { id: "rebuild" }`, shut, as every frame-wide overlay
+-- page rests. A registry row never calls `Compound::init`, so that resting
+-- state is named directly.
 --
 -- This page is why spec 014 put `icon` on the command wire. All five items
 -- and both modes carry an `IconMark`, `Command::view` mounts a glyph child
@@ -99,7 +100,7 @@ return ui.section({
               { key = "c", label = "Calculator", icon = "add" },
             },
           },
-          state = { open = true, favorites = { "rebuild" } },
+          state = { open = false, favorites = { "rebuild" } },
         }),
       }),
     }),

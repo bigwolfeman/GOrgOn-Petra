@@ -3244,3 +3244,64 @@ fn seat_cards_opens_a_grouping_of_cards() {
         );
     }
 }
+
+/// `seat_card` makes the containers from the card down to an overlay on the
+/// page hold it, skips a container that draws a box, leaves a window-placed
+/// overlay's containers alone, and keeps an explicit `false`.
+#[test]
+fn seat_card_makes_the_containers_above_a_page_overlay_hold_it() {
+    use super::seat_card;
+    use crate::tree::{Anchor, Edge};
+
+    fn surface(key: &str, anchor: Anchor) -> ViewNode {
+        ViewNode::new(NodeKind::Surface, key).with_props(Props {
+            anchor: Some(anchor),
+            ..Props::default()
+        })
+    }
+    fn stack(key: &str) -> ViewNode {
+        ViewNode::new(NodeKind::Stack, key)
+    }
+    fn find<'a>(node: &'a ViewNode, key: &str) -> Option<&'a ViewNode> {
+        if node.key.as_str() == key {
+            return Some(node);
+        }
+        node.children.iter().find_map(|c| find(c, key))
+    }
+    let sibling = Anchor::Sibling {
+        key: "trigger".into(),
+        edge: Edge::Bottom,
+        align: crate::tree::Align::Start,
+        offset: None,
+    };
+    let mut boxed = stack("boxed")
+        .child(stack("trigger"))
+        .child(surface("menu", sibling.clone()));
+    boxed.props.tokens.insert(
+        "background".into(),
+        TokenName::new("layer.01").expect("a well-formed token"),
+    );
+    let mut refused = stack("refused")
+        .child(stack("trigger"))
+        .child(surface("tip", sibling.clone()));
+    refused.props.holds_overlays = Some(false);
+    let card = stack("card").child(
+        stack("body")
+            .child(
+                stack("cell")
+                    .child(stack("trigger"))
+                    .child(surface("bubble", sibling)),
+            )
+            .child(boxed)
+            .child(refused)
+            .child(stack("modal-cell").child(surface("modal", Anchor::Viewport))),
+    );
+    let seated = seat_card(card);
+    let flag = |key: &str| find(&seated, key).map(|n| n.props.holds_overlays);
+    assert_eq!(flag("cell"), Some(Some(true)), "the declaring container");
+    assert_eq!(flag("body"), Some(Some(true)), "a container above it");
+    assert_eq!(flag("boxed"), Some(None), "a container that draws a box");
+    assert_eq!(flag("refused"), Some(Some(false)), "an explicit false");
+    assert_eq!(flag("modal-cell"), Some(None), "a window-placed overlay");
+    assert_eq!(flag("trigger"), Some(None), "a container under no overlay");
+}

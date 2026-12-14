@@ -649,6 +649,7 @@ impl<C: ContentMeasure, R: RowSource> Harness<C, R> {
             reuse: None,
             anchors: AnchorRects::new(),
             profile: None,
+            holding: crate::layout::hold::Holding::default(),
         }
     }
 

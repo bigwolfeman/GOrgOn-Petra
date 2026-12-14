@@ -1713,6 +1713,49 @@ mod tests {
         );
     }
 
+    /// The twelve pages that show an overlay open at rest, whole, in both
+    /// themes, as `overlay-<nn>-<page>[-light].png`.
+    ///
+    /// Until 2026-12-13 every one of them covered something: a heading, the
+    /// next card, the index. Each card now holds the overlays it shows
+    /// (`Props::holds_overlays`), and these are the pictures that say
+    /// whether it looks right, which the frame record cannot.
+    #[test]
+    fn the_pages_that_show_an_overlay_at_rest_are_photographed_whole() {
+        const TALL: [f32; 2] = [1200.0, 2400.0];
+        for (page, name) in [
+            ("Content switcher", "overlay-08-content-switcher"),
+            ("Menu", "overlay-18-menu"),
+            ("Menu buttons", "overlay-19-menu-buttons"),
+            ("Popover", "overlay-24-popover"),
+            ("Toggletip", "overlay-37-toggletip"),
+            ("Tooltip", "overlay-38-tooltip"),
+            ("Context menu", "overlay-45-context-menu"),
+            ("Menubar", "overlay-48-menubar"),
+            ("Combobox (compound)", "overlay-53-combobox-compound"),
+            ("Command (compound)", "overlay-54-command-compound"),
+            ("Calendar (compound)", "overlay-55-calendar-compound"),
+            (
+                "Selection palette (compound)",
+                "overlay-57-selection-palette-compound",
+            ),
+        ] {
+            let mut cam = Camera::at_window(page, TALL);
+            for (theme, suffix) in [("dark", ""), ("light", "-light")] {
+                if theme == "light" {
+                    cam.light();
+                }
+                let rect = cam.rect("page-with-sections");
+                assert!(
+                    rect.bottom() <= TALL[1],
+                    "{page} ({theme}): the page ends at {}, past the {TALL:?} window",
+                    rect.bottom()
+                );
+                cam.shoot(&format!("{name}{suffix}"));
+            }
+        }
+    }
+
     /// Photograph whole every page whose spec 005 sections sit below the
     /// fold, and every page whose Sizes card is a label ladder.
     ///
@@ -2027,7 +2070,9 @@ mod tests {
     /// default; this library has no fixed-placement form to opt out of —
     /// FR-022 has clamped every anchored surface into the viewport since
     /// the overlay landed (`layout/overlay_surface.rs`: "so it never paints
-    /// outside the viewport"). The reactive half ("recomputes placement
+    /// outside the viewport"), except that a surface a holder holds is page
+    /// content along a scrolling axis and scrolls into view with its card
+    /// (`gorgon_petra::layout::hold`). The reactive half ("recomputes placement
     /// reactively on scroll/resize", slice-d:104) is the engine's
     /// every-frame overlay placement, and the two caret DOM shapes the
     /// modifier switches between are a CSS stacking workaround slice-d:106
@@ -2076,7 +2121,21 @@ mod tests {
             "row #361: the --left bubble did not reposition to stay on-screen: \
              bubble {bubble:?} beside trigger {trigger:?}"
         );
+        // The card holds the bubble, so it is part of the page: below the
+        // fold of the 900-tall window it stays at its trigger, and the page
+        // scrolls to show it, as a reader would.
         let vp = cam.frame().viewport.size;
+        let below = bubble.y + bubble.h - vp.h + 24.0;
+        if below > 0.0 {
+            cam.scroll("main-scroll", -below);
+        }
+        let trigger = cam.rect("pop-auto-anchor");
+        let bubble = cam.rect("pop-auto-bubble");
+        assert!(
+            bubble.x >= trigger.x + trigger.w && bubble.y == trigger.y,
+            "scrolled into view, the bubble left its trigger's right side: \
+             bubble {bubble:?} beside trigger {trigger:?}"
+        );
         assert!(
             bubble.x >= 0.0 && bubble.y >= 0.0,
             "the repositioned bubble leaves the viewport's near edges: {bubble:?}"
@@ -2974,15 +3033,23 @@ mod tests {
         );
     }
 
-    /// Row 48. Rest mounts File open with Open Recent folded out, so a
-    /// snapshot of rest is the fold-out, not a closed bar.
+    /// Row 48. Rest is the bar with every menu shut (its menus hang from
+    /// the window, where no card holds them); a press opens File, and a
+    /// hover on Open Recent folds it out.
     #[test]
-    fn the_menubar_rest_shows_file_and_the_open_recent_flyout() {
+    fn the_menubar_opens_file_on_a_press_and_folds_out_open_recent() {
         let mut cam = Camera::on("Menubar");
+        cam.shoot("48-menubar");
+        assert!(
+            !cam.has("mb-file-menu"),
+            "every menu is shut at rest. Placed:\n  {}",
+            cam.ids().join("\n  ")
+        );
+        cam.click("mb-file");
         cam.shoot("48-menubar-open");
         assert!(
             cam.has("mb-file-menu"),
-            "rest must mount File. Placed:\n  {}",
+            "a press on File must mount its menu. Placed:\n  {}",
             cam.ids().join("\n  ")
         );
         assert!(
@@ -10709,6 +10776,7 @@ mod tests {
     #[test]
     fn typing_into_the_command_compound_narrows_its_list_and_enter_chooses() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         assert!(
             cam.has("close-window"),
             "the page opens with every item listed"
@@ -10734,6 +10802,7 @@ mod tests {
     #[test]
     fn typing_gt_shows_the_seeded_favorite_as_tiles() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         cam.click("field");
         cam.type_here(">");
         assert!(
@@ -10754,6 +10823,7 @@ mod tests {
     #[test]
     fn typing_gt_f_mounts_the_files_slot() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         cam.click("field");
         cam.type_here(">f");
         assert!(
@@ -10769,6 +10839,7 @@ mod tests {
     #[test]
     fn open_tiles_shows_command_tiles() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         // Overlay sits over the page buttons while open. Enter chooses
         // and closes so Open tiles is hit-testable, then switch density.
         cam.click("field");
@@ -10792,6 +10863,7 @@ mod tests {
     #[test]
     fn open_three_columns_splits_the_command_list() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         cam.click("field");
         cam.key(KeyCode::Enter);
         cam.click("open-cols-3");
@@ -10816,6 +10888,7 @@ mod tests {
     #[test]
     fn arrow_down_moves_the_command_cursor_and_the_accent_bar() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         assert!(
             cam.selected("rebuild"),
             "rest highlights the first command, the one Enter would run"
@@ -10878,6 +10951,7 @@ mod tests {
     #[test]
     fn left_and_right_move_the_command_cursor_instead_of_paging_the_catalog() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         // Seats focus on a row rather than the field. A click highlights
         // without choosing (`hovering_or_clicking_...` below), so this is a
         // cursor move and the overlay stays open.
@@ -10917,6 +10991,7 @@ mod tests {
     #[test]
     fn hovering_or_clicking_a_command_moves_the_cursor_without_choosing() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         assert!(cam.selected("rebuild"));
         cam.hover("open-file");
         assert!(
@@ -10944,6 +11019,7 @@ mod tests {
     #[test]
     fn clicking_a_category_chip_filters_the_list() {
         let mut cam = Camera::on("Command (compound)");
+        cam.click("open-command");
         assert!(
             cam.has("close-window"),
             "rest lists every item before a chip is pressed"

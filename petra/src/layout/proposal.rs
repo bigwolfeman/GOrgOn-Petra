@@ -5,11 +5,11 @@
 //! makes that affordable, which is why it is part of the vocabulary module
 //! rather than an optimisation bolted on later.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 
 use crate::cache::{CacheMap, LruCache, reserve_index};
-use crate::geom::{Axis, Scale, Size};
+use crate::geom::{Axis, Insets, Scale, Size};
 use crate::tree::KeyPath;
 
 /// One axis of a size offer.
@@ -264,6 +264,16 @@ pub struct MeasureCache {
     epoch: u64,
     hits: u64,
     misses: u64,
+    /// The overlay room in force for each holder
+    /// ([`crate::tree::Props::holds_overlays`]), by canonical id. Absent
+    /// means none.
+    ///
+    /// Kept here because a room is an input to the holder's measurement that
+    /// the key does not carry: [`MeasureCache::set_rooms`] invalidates every
+    /// holder whose room moved, and its ancestors, so no size measured under
+    /// one room answers under another. It is not history: `crate::layout::hold`
+    /// empties it at the start of every frame.
+    rooms: BTreeMap<String, Insets>,
 }
 
 /// A node's share of [`MeasureCache`]: its entries held, and the epoch it was
@@ -329,6 +339,7 @@ impl MeasureCache {
             epoch: 0,
             hits: 0,
             misses: 0,
+            rooms: BTreeMap::new(),
         }
     }
 
@@ -571,6 +582,70 @@ impl MeasureCache {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// The overlay room in force for the holder at canonical id `id`, or
+    /// [`Insets::NONE`].
+    #[must_use]
+    pub fn room(&self, id: &str) -> Insets {
+        self.rooms.get(id).copied().unwrap_or(Insets::NONE)
+    }
+
+    /// The room in force at `id` and at every holder under it, added up per
+    /// side: how much of the subtree's measured size is room. Two holders
+    /// stacked in one flow add their rooms; side by side they could share
+    /// them, so the sum is an upper bound there.
+    #[must_use]
+    pub fn room_within(&self, id: &str) -> Insets {
+        let mut sum = Insets::NONE;
+        for (key, room) in self
+            .rooms
+            .range::<str, _>((std::ops::Bound::Included(id), std::ops::Bound::Unbounded))
+            .take_while(|(key, _)| key.starts_with(id))
+        {
+            if key.len() == id.len() || key.as_bytes()[id.len()] == b'/' {
+                sum.top += room.top;
+                sum.right += room.right;
+                sum.bottom += room.bottom;
+                sum.left += room.left;
+            }
+        }
+        sum
+    }
+
+    /// Whether any holder has room in force. While none does, a holder's
+    /// lookup is skipped outright.
+    #[must_use]
+    pub fn has_rooms(&self) -> bool {
+        !self.rooms.is_empty()
+    }
+
+    /// Put `rooms` in force, and answer whether anything moved.
+    ///
+    /// Every holder whose room changed (added, dropped or resized) is
+    /// invalidated with its ancestors, exactly as [`MeasureCache::apply`]
+    /// does for a content change: the holder's size and every size above it
+    /// were measured under the old room. A zero room is the same as none and
+    /// is not stored.
+    pub fn set_rooms(&mut self, mut rooms: BTreeMap<String, Insets>) -> bool {
+        rooms.retain(|_, room| *room != Insets::NONE);
+        if rooms == self.rooms {
+            return false;
+        }
+        let mut moved: BTreeSet<String> = BTreeSet::new();
+        for (id, room) in &self.rooms {
+            if rooms.get(id) != Some(room) {
+                moved.insert(id.clone());
+            }
+        }
+        for (id, room) in &rooms {
+            if self.rooms.get(id) != Some(room) {
+                moved.insert(id.clone());
+            }
+        }
+        self.rooms = rooms;
+        self.apply(&ChangeSet::Nodes(moved));
+        true
     }
 
     /// Hit and miss counts since construction. The bench and the multi-probe

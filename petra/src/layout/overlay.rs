@@ -31,7 +31,7 @@ pub fn measure(
     // other container reserves it before its own distribution: every child
     // answers the container's proposal shrunk by the padding, and the
     // padding is added back onto the reported per-axis max afterward.
-    let padding = ctx.padding(&node.props.padding);
+    let padding = ctx.insets(node, path);
     let inset_proposal = SizeProposal {
         horizontal: proposal.horizontal.shrink(padding.along(Axis::Horizontal)),
         vertical: proposal.vertical.shrink(padding.along(Axis::Vertical)),
@@ -62,7 +62,7 @@ pub fn place(
     slot: Slot,
     sink: &mut dyn PlacementSink,
 ) {
-    let padding = ctx.padding(&node.props.padding);
+    let padding = ctx.insets(node, path);
     let id = path.id();
     let semantics = semantics_of(node, &id, ctx.state);
     let me = sink.push(Placement {
