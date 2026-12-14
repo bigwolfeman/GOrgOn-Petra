@@ -314,3 +314,57 @@ pub(super) fn selection(s: f32, color: ColorRef) -> Vec<Command> {
 pub(super) fn stop(s: f32, color: ColorRef) -> Vec<Command> {
     bars(&[(8.0, 8.0, 24.0, 24.0)], s, &Paint::filled(color))
 }
+
+/// A window frame in the 32 box: the 2-unit band round (2, 4) to (30, 28).
+fn window_frame(s: f32, paint: &Paint) -> Vec<Command> {
+    bars(
+        &[
+            (2.0, 4.0, 30.0, 6.0),
+            (2.0, 26.0, 30.0, 28.0),
+            (2.0, 6.0, 4.0, 26.0),
+            (28.0, 6.0, 30.0, 26.0),
+        ],
+        s,
+        paint,
+    )
+}
+
+/// `IconMark::Terminal`: Carbon `terminal`. The window frame, a `>` prompt
+/// of two 45 degree bands meeting at (13, 15), and a cursor bar after it.
+pub(super) fn terminal(s: f32, color: ColorRef) -> Vec<Command> {
+    let paint = Paint::filled(color);
+    let mut out = window_frame(s, &paint);
+    // Each arm is the 2-unit band about its centreline: the corners sit
+    // 0.71 off the line, square to it.
+    out.push(filled_quad(
+        [
+            pt(7.29, 10.71),
+            pt(8.71, 9.29),
+            pt(13.71, 14.29),
+            pt(12.29, 15.71),
+        ],
+        s,
+        paint.clone(),
+    ));
+    out.push(filled_quad(
+        [
+            pt(12.29, 14.29),
+            pt(13.71, 15.71),
+            pt(8.71, 20.71),
+            pt(7.29, 19.29),
+        ],
+        s,
+        paint.clone(),
+    ));
+    out.extend(bars(&[(16.0, 19.0, 24.0, 21.0)], s, &paint));
+    out
+}
+
+/// `IconMark::SplitScreen`: Carbon `split-screen`. The window frame cut in
+/// two halves by an upright bar.
+pub(super) fn split_screen(s: f32, color: ColorRef) -> Vec<Command> {
+    let paint = Paint::filled(color);
+    let mut out = window_frame(s, &paint);
+    out.extend(bars(&[(15.0, 6.0, 17.0, 26.0)], s, &paint));
+    out
+}

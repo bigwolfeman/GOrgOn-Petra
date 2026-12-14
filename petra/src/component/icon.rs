@@ -690,6 +690,12 @@ pub enum IconMark {
     /// An editor's find in selection: three lines of text, the last one
     /// short, held between a selection's two corner brackets.
     Selection,
+    /// Carbon `terminal`: a window frame holding a `>` prompt and a cursor
+    /// bar. A terminal's row in a panel's list wears it.
+    Terminal,
+    /// Carbon `split-screen`: a window frame cut in two by an upright bar.
+    /// A panel's "split" action wears it.
+    SplitScreen,
 }
 
 /// The box a mark is drawn in: which of Carbon's two glyph sizes.
@@ -975,6 +981,8 @@ fn draw_list(mark: IconMark, boxed: IconBox, tone: IconTone) -> DrawList {
         IconMark::View => files::view(size / 32.0, color),
         IconMark::Pin => files::pin(size / 32.0, color),
         IconMark::Selection => actions::selection(size / 32.0, color),
+        IconMark::Terminal => actions::terminal(size / 32.0, color),
+        IconMark::SplitScreen => actions::split_screen(size / 32.0, color),
     };
     DrawList::new(commands).unwrap_or_else(|err| panic!("{mark:?} draw list refused: {err}"))
 }
@@ -1948,7 +1956,7 @@ mod tests {
     use crate::draw::{ColorRef, Command, DrawList};
     use crate::tree::NodeKind;
 
-    const EVERY_MARK: [IconMark; 91] = [
+    const EVERY_MARK: [IconMark; 93] = [
         IconMark::CaretLeft,
         IconMark::CaretRight,
         IconMark::CaretDown,
@@ -2040,6 +2048,8 @@ mod tests {
         IconMark::View,
         IconMark::Pin,
         IconMark::Selection,
+        IconMark::Terminal,
+        IconMark::SplitScreen,
     ];
 
     fn list(node: &crate::tree::ViewNode) -> &DrawList {
@@ -2633,6 +2643,8 @@ mod tests {
             IconMark::LightbulbSpark,
             IconMark::ErrorFilled,
             IconMark::Folder,
+            IconMark::Terminal,
+            IconMark::SplitScreen,
         ]);
         marks.extend(FILE_MARKS);
         // `PETRA_MARK_DUMP=1` prints each draw list as JSON, one line per

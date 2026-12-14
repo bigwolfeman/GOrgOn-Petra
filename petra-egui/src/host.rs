@@ -373,6 +373,16 @@ pub trait App: RowSource {
         false
     }
 
+    /// The picture of the pointer this pass, or `None` for the window's
+    /// arrow: a hand while a press would open a link under the pointer.
+    ///
+    /// Asked once per pass, after the pass's input, and shown until the
+    /// next pass asks again ([`Host::pointer_icon`] reads what was shown).
+    /// The default names none.
+    fn pointer_icon(&self) -> Option<gorgon_petra::input::PointerIcon> {
+        None
+    }
+
     /// A host-clock time this application wants another pass at, in the
     /// seconds [`App::tick`] is handed.
     ///
@@ -566,6 +576,18 @@ pub struct FilePick {
     /// the dialog and never a guarantee: a portal may hand back a path
     /// outside the list, so an application still has to check what it got.
     pub extensions: Vec<String>,
+}
+
+/// egui's picture for a [`gorgon_petra::input::PointerIcon`].
+fn egui_cursor(icon: gorgon_petra::input::PointerIcon) -> egui::CursorIcon {
+    use gorgon_petra::input::PointerIcon;
+    match icon {
+        PointerIcon::Default => egui::CursorIcon::Default,
+        PointerIcon::PointingHand => egui::CursorIcon::PointingHand,
+        PointerIcon::Text => egui::CursorIcon::Text,
+        PointerIcon::ResizeHorizontal => egui::CursorIcon::ResizeHorizontal,
+        PointerIcon::ResizeVertical => egui::CursorIcon::ResizeVertical,
+    }
 }
 
 /// The paths egui took from a drop this pass, in the order the window gave
@@ -875,6 +897,8 @@ pub struct Host<A: App> {
     /// is the *application* asking, and this is the host answering a chord
     /// over state the application does not own. See [`App::copy_selection`].
     pending_copy: Option<String>,
+    /// The pointer's picture the last pass showed ([`App::pointer_icon`]).
+    pointer_icon: gorgon_petra::input::PointerIcon,
     /// The application's last [`App::scroll_request`] that no frame has
     /// answered yet, or one that scrolled and is being corrected. See
     /// [`Host::reveal_pending`].
@@ -1365,6 +1389,7 @@ impl<A: App> Host<A> {
             pointer: PointerState::with_reserved(gorgon_petra::keymap::ReservedChords::default()),
             pressed_on_node: None,
             pending_copy: None,
+            pointer_icon: gorgon_petra::input::PointerIcon::Default,
             pending_reveal: None,
             reveal_corrections: 0,
             reveal_wrote: None,
@@ -1763,6 +1788,13 @@ impl<A: App> Host<A> {
         &self.app
     }
 
+    /// The pointer's picture the last pass showed: what
+    /// [`App::pointer_icon`] named, or the arrow.
+    #[must_use]
+    pub fn pointer_icon(&self) -> gorgon_petra::input::PointerIcon {
+        self.pointer_icon
+    }
+
     /// The application, mutably.
     pub fn app_mut(&mut self) -> &mut A {
         &mut self.app
@@ -2138,6 +2170,12 @@ impl<A: App> Host<A> {
         }
         if self.app.paste_request() {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        }
+        // Every pass: egui starts each frame on the arrow, so a hand the
+        // application still wants has to be named again.
+        self.pointer_icon = self.app.pointer_icon().unwrap_or_default();
+        if self.pointer_icon != gorgon_petra::input::PointerIcon::Default {
+            ctx.set_cursor_icon(egui_cursor(self.pointer_icon));
         }
         // After the input, like the clipboard: a key handled this pass may be
         // the one that asked for the scroll. Resolved against the frame on
@@ -6040,6 +6078,7 @@ mod tests {
     /// An application that asks for a zoom factor.
     struct Zoom {
         want: Option<f32>,
+        pointer: Option<gorgon_petra::input::PointerIcon>,
     }
 
     impl RowSource for Zoom {
@@ -6065,6 +6104,41 @@ mod tests {
         fn zoom_request(&mut self) -> Option<f32> {
             self.want
         }
+
+        fn pointer_icon(&self) -> Option<gorgon_petra::input::PointerIcon> {
+            self.pointer
+        }
+    }
+
+    /// The application's pointer picture reaches the window on every pass it
+    /// names one, and the arrow comes back on the pass it names none.
+    ///
+    /// Falsify by dropping the `set_cursor_icon` call in `Host::pass`: the
+    /// window's output stays on the arrow.
+    #[test]
+    fn a_pointer_icon_reaches_the_window_each_pass_it_is_named() {
+        use gorgon_petra::input::PointerIcon;
+        let (ctx, mut host) = boot(Zoom {
+            want: None,
+            pointer: None,
+        });
+        let shown = |host: &mut Host<Zoom>| {
+            let out = ctx.run_ui(RawInput::default(), |_| host.pass(&ctx));
+            out.platform_output.cursor_icon
+        };
+        assert_eq!(shown(&mut host), egui::CursorIcon::Default);
+        assert_eq!(host.pointer_icon(), PointerIcon::Default);
+        host.app_mut().pointer = Some(PointerIcon::PointingHand);
+        assert_eq!(shown(&mut host), egui::CursorIcon::PointingHand);
+        assert_eq!(
+            shown(&mut host),
+            egui::CursorIcon::PointingHand,
+            "named again on the next pass, so it stays"
+        );
+        assert_eq!(host.pointer_icon(), PointerIcon::PointingHand);
+        host.app_mut().pointer = None;
+        assert_eq!(shown(&mut host), egui::CursorIcon::Default);
+        assert_eq!(host.pointer_icon(), PointerIcon::Default);
     }
 
     /// A zoom request reaches the context, and the next pass petrifies at the
@@ -6074,7 +6148,10 @@ mod tests {
     /// frame stays at scale 1.
     #[test]
     fn a_zoom_request_sets_the_zoom_factor_and_the_next_frame_is_at_that_scale() {
-        let (ctx, mut host) = boot(Zoom { want: None });
+        let (ctx, mut host) = boot(Zoom {
+            want: None,
+            pointer: None,
+        });
         step(&ctx, &mut host, RawInput::default());
         let base = host.frame().expect("frame").viewport.scale.factor();
         host.app_mut().want = Some(1.5);

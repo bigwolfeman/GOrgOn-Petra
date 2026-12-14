@@ -233,6 +233,7 @@ pub struct TreeItem {
     place: Option<TreePlace>,
     editor: Option<ViewNode>,
     slot_mark: Option<ViewNode>,
+    strong: bool,
 }
 
 impl TreeItem {
@@ -255,6 +256,7 @@ impl TreeItem {
             place: None,
             editor: None,
             slot_mark: None,
+            strong: false,
         }
     }
 
@@ -391,6 +393,18 @@ impl TreeItem {
         self
     }
 
+    /// Set the label in the medium weight, the ramp's semibold: the row is
+    /// the current one of its list, such as the terminal a panel shows. A
+    /// weight is a shape of the glyphs, so it marks the row for a red-green
+    /// colour-blind reader where [`Self::selected`]'s fill in the compact
+    /// density is a lightness alone. The semantic label is unchanged; say
+    /// the state with [`Self::state`] when a reader needs it.
+    #[must_use]
+    pub fn strong(mut self, strong: bool) -> Self {
+        self.strong = strong;
+        self
+    }
+
     /// Place this row in a flattened hierarchy: indent it to `level`, and
     /// declare `level`, `pos_in_set`, and `set_size` in its semantics.
     ///
@@ -423,6 +437,7 @@ impl TreeItem {
             place,
             editor,
             slot_mark,
+            strong,
         } = self;
         let editing = editor.is_some();
         let (detail, mark) = if editing {
@@ -467,7 +482,15 @@ impl TreeItem {
         } else {
             label.clone()
         };
+        let drawn_len = drawn.len();
         let mut label_node = super::text::text("label", drawn).with_focus_run();
+        if strong && drawn_len > 0 {
+            label_node.props.runs = vec![crate::tree::TextRun {
+                len: drawn_len,
+                weight: Some(crate::token::TypographyWeight::Medium),
+                ..crate::tree::TextRun::default()
+            }];
+        }
         // One line. A long name ends in an ellipsis instead of wrapping into
         // a second line that the pinned row height would clip.
         label_node.props.wrap = Some(TextWrap::Ellipsis);
@@ -1026,6 +1049,26 @@ mod tests {
         for child in &node.children {
             no_drag(child);
         }
+    }
+
+    /// A strong row sets its whole label in the medium weight, a plain row
+    /// sets no runs, and the semantic label does not change.
+    ///
+    /// Falsify by dropping the run in `TreeItem::build`: the strong row's
+    /// label has no runs.
+    #[test]
+    fn a_strong_row_sets_its_label_in_the_medium_weight() {
+        let plain = TreeItem::new("plain", "zsh").compact().build(vec![]);
+        let strong = TreeItem::new("strong", "zsh")
+            .compact()
+            .strong(true)
+            .build(vec![]);
+        assert!(named(&plain, "label").props.runs.is_empty());
+        let runs = &named(&strong, "label").props.runs;
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].len, "zsh".len());
+        assert_eq!(runs[0].weight, Some(crate::token::TypographyWeight::Medium));
+        assert_eq!(plain.semantics.label, strong.semantics.label);
     }
 
     /// A row answers the secondary press, as a primary one, and still no

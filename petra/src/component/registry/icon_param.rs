@@ -211,6 +211,10 @@ pub enum IconMarkParam {
     Pin,
     /// `"selection"` on the wire, [`IconMark::Selection`] in the tree.
     Selection,
+    /// `"terminal"` on the wire, [`IconMark::Terminal`] in the tree.
+    Terminal,
+    /// `"split-screen"` on the wire, [`IconMark::SplitScreen`] in the tree.
+    SplitScreen,
 }
 
 impl From<IconMarkParam> for IconMark {
@@ -307,6 +311,8 @@ impl From<IconMarkParam> for IconMark {
             IconMarkParam::View => IconMark::View,
             IconMarkParam::Pin => IconMark::Pin,
             IconMarkParam::Selection => IconMark::Selection,
+            IconMarkParam::Terminal => IconMark::Terminal,
+            IconMarkParam::SplitScreen => IconMark::SplitScreen,
         }
     }
 }
@@ -339,6 +345,7 @@ macro_rules! icon_mark_luau {
          \"cloud\" | \"circle-exclamation\" | \"diamond-filled\" | \"disc-on-bar\" | \
          \"lightbulb\" | \"lightbulb-spark\" | \
          \"document-add\" | \"folder-add\" | \"folder-move-to\" | \"trash-can\" | \"undo\" | \
-         \"collapse-all\" | \"replace\" | \"replace-all\" | \"stop\" | \"view\" | \"pin\" | \"selection\""
+         \"collapse-all\" | \"replace\" | \"replace-all\" | \"stop\" | \"view\" | \"pin\" | \"selection\" | \
+         \"terminal\" | \"split-screen\""
     };
 }

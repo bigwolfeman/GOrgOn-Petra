@@ -322,6 +322,29 @@ impl GestureOutcome {
     }
 }
 
+/// The picture of the pointer an application asks the window for.
+///
+/// The pointer's picture says what a press there will do before the press:
+/// a hand over a link, a text beam over editable text, a double arrow over
+/// an edge that resizes. It is a shape, never a colour, so it reads the same
+/// for a red-green colour-blind operator. An application names it per pass
+/// (`App::pointer_icon` in the egui host); the host shows the arrow when the
+/// application names none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PointerIcon {
+    /// The window's ordinary arrow.
+    #[default]
+    Default,
+    /// A pointing hand: a press opens a link.
+    PointingHand,
+    /// A text beam: a press places a caret.
+    Text,
+    /// A double arrow left and right: a drag moves a vertical edge.
+    ResizeHorizontal,
+    /// A double arrow up and down: a drag moves a horizontal edge.
+    ResizeVertical,
+}
+
 /// One low-level input event.
 ///
 /// Text arrives as [`InputEvent::Text`] rather than being derived from
