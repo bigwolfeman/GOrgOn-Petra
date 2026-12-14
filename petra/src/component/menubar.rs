@@ -33,9 +33,13 @@
 //!    edge. [`InputPolicy::Passthrough`]: the bar is not dismissed and
 //!    does not trap the page. It does not take focus; open menus are a
 //!    different constructor.
-//! 2. Fill [`SURFACE_RAISED`]. **No four-sided border.** No radius: a
-//!    window-edge strip is square. No overlay shadow: the surface step
-//!    is the separation, and a full-bleed dock is not a floating card.
+//! 2. Fill [`SURFACE_RAISED`]. **No four-sided border.** One
+//!    [`BORDER_SUBTLE`] rule on the edge that faces the page (under a
+//!    top dock, over a bottom dock), because in the light themes
+//!    `surface.raised` is the page's own white and the fill step alone
+//!    leaves the bar with no edge. No radius: a window-edge strip is
+//!    square. No overlay shadow: a full-bleed dock is not a floating
+//!    card.
 //! 3. Content — one horizontal `Stack` keyed `content`, children
 //!    stretched on the cross axis, no gap. Callers pass the labels.
 
@@ -44,8 +48,8 @@ use super::menu::{MAX_INLINE, MIN_INLINE_ICONS, menu_at};
 use super::stack;
 use super::text::text;
 use super::tokens::{
-    CHROME_HOVER, CHROME_RULE, CHROME_SELECTED, CHROME_SIDE, SPACING_02, SPACING_03,
-    SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT, t,
+    BORDER_SUBTLE, CHROME_HOVER, CHROME_RULE, CHROME_SELECTED, CHROME_SIDE, SPACING_01, SPACING_02,
+    SPACING_03, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TYPOGRAPHY_BODY_COMPACT, t,
 };
 use crate::geom::{Align as CrossAlign, Axis};
 use crate::tree::{
@@ -95,12 +99,53 @@ pub fn menubar(
     node.props
         .tokens
         .insert("background".into(), t(SURFACE_RAISED));
+    node.props
+        .tokens
+        .insert(inner_rule(edge).into(), t(BORDER_SUBTLE));
+    // A body rule paints under the children, and the labels carry their
+    // own fill, so the content stands `spacing-01` off the rule's side.
+    node.props.padding = Some(inner_inset(edge));
     node.semantics = Semantics {
         role: Some(Role::List),
         label: Some(label.into()),
         ..Semantics::default()
     };
     node
+}
+
+/// The border slot on the side of a docked bar that faces the page: the
+/// edge opposite the window edge it docks to.
+fn inner_rule(edge: Edge) -> &'static str {
+    match edge {
+        Edge::Top => "border-bottom",
+        Edge::Bottom => "border-top",
+        Edge::Left => "border-right",
+        Edge::Right => "border-left",
+    }
+}
+
+/// `spacing-01` on the side of a docked bar that faces the page, nothing
+/// elsewhere: the labels still run edge to edge along the bar.
+fn inner_inset(edge: Edge) -> InsetRefs {
+    let inset = Some(t(SPACING_01));
+    match edge {
+        Edge::Top => InsetRefs {
+            bottom: inset,
+            ..InsetRefs::default()
+        },
+        Edge::Bottom => InsetRefs {
+            top: inset,
+            ..InsetRefs::default()
+        },
+        Edge::Left => InsetRefs {
+            right: inset,
+            ..InsetRefs::default()
+        },
+        Edge::Right => InsetRefs {
+            left: inset,
+            ..InsetRefs::default()
+        },
+    }
 }
 
 /// [`menubar`] docked to [`Edge::Top`].
@@ -277,7 +322,7 @@ const MENUBAR_TRIGGER_HEIGHT: f32 = 22.0;
 mod tests {
     use super::super::list_box::menu_item;
     use super::{menubar, menubar_top};
-    use crate::component::tokens::SURFACE_RAISED;
+    use crate::component::tokens::{BORDER_SUBTLE, SPACING_01, SURFACE_RAISED};
     use crate::tree::{
         Align, Anchor, ClampRule, Edge, Fit, InputPolicy, Interaction, Layer, NodeKind, Role, Tip,
         ViewNode,
@@ -369,7 +414,50 @@ mod tests {
             !node.props.tokens.contains_key("shadow"),
             "a full-bleed dock is not a floating card"
         );
-        assert!(node.props.padding.is_none(), "labels run edge to edge");
+        let padding = node.props.padding.as_ref().expect("the rule side is inset");
+        assert!(
+            padding.left.is_none() && padding.right.is_none() && padding.top.is_none(),
+            "labels run edge to edge along the bar"
+        );
+    }
+
+    /// The fill step is no edge in the light themes, where `surface.raised`
+    /// is the page's own white: the bar draws one rule on the side that
+    /// faces the page, and only that side.
+    #[test]
+    fn a_docked_bar_draws_one_rule_on_the_side_that_faces_the_page() {
+        for (edge, inner) in [
+            (Edge::Top, "border-bottom"),
+            (Edge::Bottom, "border-top"),
+            (Edge::Left, "border-right"),
+            (Edge::Right, "border-left"),
+        ] {
+            let node = menubar("app", "Application", edge, items());
+            let rules: Vec<&str> = ["border-top", "border-right", "border-bottom", "border-left"]
+                .into_iter()
+                .filter(|side| node.props.tokens.contains_key(*side))
+                .collect();
+            assert_eq!(rules, vec![inner], "{edge:?} dock");
+            assert_eq!(
+                node.props.tokens.get(inner).map(|name| name.as_str()),
+                Some(BORDER_SUBTLE)
+            );
+            let padding = node.props.padding.as_ref().expect("an inset");
+            let sides = [
+                ("border-top", &padding.top),
+                ("border-right", &padding.right),
+                ("border-bottom", &padding.bottom),
+                ("border-left", &padding.left),
+            ];
+            for (side, inset) in sides {
+                let want = (side == inner).then_some(SPACING_01);
+                assert_eq!(
+                    inset.as_ref().map(|name| name.as_str()),
+                    want,
+                    "{edge:?} dock, {side}: the labels' fill stands off the rule"
+                );
+            }
+        }
     }
 
     #[test]

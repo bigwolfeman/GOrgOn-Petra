@@ -28,7 +28,7 @@
 --                   button(TRIGGER, "View"),
 --                   menu("v-menu-selectable", "View", vec![
 --                       menu_item_selectable("v-sel-0", "Keep", None, false),
---                       menu_item_selectable("v-sel-1", "Share", Some(IconMark::Check), true)])]),
+--                       menu_item_selectable("v-sel-1", "Share", None, true)])]),
 --           ]),
 --           thirds("mn-variants-more", sp("spacing.lg"), vec![
 --               column("v-group", sp("spacing.sm"), vec![
@@ -95,7 +95,7 @@ return ui.section({
             label = "View",
             children = {
               ui.menu_item_selectable({ key = "v-sel-0", label = "Keep", selected = false }),
-              ui.menu_item_selectable({ key = "v-sel-1", label = "Share", icon = "check", selected = true }),
+              ui.menu_item_selectable({ key = "v-sel-1", label = "Share", selected = true }),
             },
           }),
         }),

@@ -240,12 +240,7 @@ impl Page for Menu {
                                         "View",
                                         vec![
                                             menu_item_selectable("v-sel-0", "Keep", None, false),
-                                            menu_item_selectable(
-                                                "v-sel-1",
-                                                "Share",
-                                                Some(IconMark::Check),
-                                                true,
-                                            ),
+                                            menu_item_selectable("v-sel-1", "Share", None, true),
                                         ],
                                     ),
                                 ],
@@ -424,6 +419,10 @@ mod tests {
             mark.kind,
             NodeKind::Canvas,
             "a selected column is the checkmark glyph"
+        );
+        assert!(
+            find(selected, "icon").is_none(),
+            "--with-selectable-items alone has no icon column, so the row shows one check, not two"
         );
     }
 
