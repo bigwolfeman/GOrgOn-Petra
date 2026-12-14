@@ -38,7 +38,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::geom::{Axis, Rect};
+use crate::geom::{Axis, Point, Rect};
 use crate::layout::RowExtents;
 use crate::tree::NodeKind;
 
@@ -303,6 +303,34 @@ impl PetrifiedFrame {
         let axis = self.scroll_axis(scroll);
         let content = self.scroll_content(scroll)?;
         Some(leading(content.clip, axis) - leading(content.rect, axis))
+    }
+
+    /// `pos`, a point in the window, in the coordinates of the page `id`
+    /// sits on: the window point it would be with every scroll above `id`
+    /// at offset zero. A point anchor a holder holds is read in these
+    /// coordinates (`layout::overlay_surface`), so a context menu opened at
+    /// the press stays at the press while the page scrolls, and its holder's
+    /// room does not change with the scroll.
+    ///
+    /// Each scroll's offset is read off its content's clip, as
+    /// [`PetrifiedFrame::scroll_offset`] reads it, on both axes.
+    #[must_use]
+    pub fn page_point(&self, id: &str, pos: Point) -> Point {
+        let mut page = pos;
+        let mut cursor = self.placements.iter().position(|p| p.id == id);
+        let mut steps = 0usize;
+        while let Some(scroll) = self.scroll_at_or_above(cursor) {
+            if let Some(content) = self.scroll_content(&scroll.id) {
+                page.x += content.clip.x - content.rect.x;
+                page.y += content.clip.y - content.rect.y;
+            }
+            cursor = scroll.parent;
+            steps += 1;
+            if steps > self.placements.len() {
+                break;
+            }
+        }
+        page
     }
 
     /// How far `scroll`'s content can move along `axis` past its viewport;

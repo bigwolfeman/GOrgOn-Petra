@@ -4,7 +4,8 @@
 //! An anchored `surface` measures zero in the flow
 //! (`contracts/anchored-placement.md` §4b), so an open menu covers whatever
 //! lies under it. A *holder* grows by how far its overlays reach past its own
-//! box, on each side, and lays its content out in what is left. The room is
+//! box along each overlay's placement axis, and lays its content out in
+//! what is left. The room is
 //! padding the engine adds: every container that reads its padding reads it
 //! through [`crate::layout::LayoutCtx::insets`], so a holder's room enters
 //! its measurement and its placement through the one door its declared
@@ -32,15 +33,35 @@
 //! A held overlay is part of the page. Along an axis an enclosing `scroll`
 //! scrolls, the window's edge does not bound it, it points at its anchor's
 //! whole rect, and the clip over the outermost holder cuts it
-//! ([`Holding::page_clip`], `overlay_surface::place`). The page scrolls to
-//! show it, as it does any other content, and its room does not move as the
-//! page scrolls.
+//! ([`Holding::page_clip`], `overlay_surface::place`). A held point anchor
+//! is a point on the page, not in the window: the walk takes the enclosing
+//! scrolls' offsets off it. The page scrolls to show a held overlay, as it
+//! does any other content, and its room does not change as the page
+//! scrolls.
+//!
+//! # Room along the placement axis, a shift across it
+//!
+//! An overlay below or above its anchor takes room above and below only;
+//! one beside its anchor takes room on its side, and below where it hangs
+//! past the holder ([`Reach`]). Across its placement axis an overlay is
+//! shifted instead, as floating-ui's `shift` follows `flip`: after the
+//! ladder picks a side, the overlay slides along the cross axis until it
+//! fits the content box of the outermost open holder, the card (down the
+//! page, below the nearest holder's top) ([`Holding::boundary`]), and its
+//! caret still points at its anchor. Room
+//! across the placement axis would move the holder's controls sideways to
+//! make room for a bubble, so the room a holder makes never moves a control
+//! across any overlay's placement axis. An overlay wider than the card is
+//! bounded by the window, as one nobody holds is. Across the row an overlay
+//! may then reach over a neighbour; a page that shows overlays at rest
+//! leaves its cells as wide as what they hold.
 //!
 //! # Where the room comes from
 //!
 //! From the overlays' placed rects, not from their declarations. The anchor
 //! ladder still places every overlay against the window (unbounded along a
-//! scrolling axis, above), flip and shift included, and the room follows where it landed. A holder placed against
+//! scrolling axis, above), flip and the window shift included, and the room
+//! follows where it landed. A holder placed against
 //! its own rect instead would always show the declared side, so a specimen of
 //! the flip ladder could no longer flip; and a clamp to the holder would cut
 //! an overlay down to whatever box the holder happened to have.
@@ -66,7 +87,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::geom::{Insets, Rect};
+use crate::geom::{Axis, Insets, Rect};
 
 /// The most layout passes one frame takes to settle its holders' rooms.
 ///
@@ -88,9 +109,35 @@ struct Held {
     asked: Insets,
     /// The room this pass laid it out with.
     room: Insets,
-    /// The union of its overlays' placed rects, or `None` while it holds
-    /// none.
-    overlays: Option<Rect>,
+    /// The union of its overlays' placed rects, per placement axis
+    /// ([`Reach`]), or `None` while it holds none on that axis.
+    overlays: Reach,
+}
+
+/// A holder's overlays, split by the axis each was placed along: an
+/// overlay below or above its anchor ([`Axis::Vertical`]) takes room above
+/// and below only, and one beside it ([`Axis::Horizontal`]) left, right and
+/// below. Across its placement axis an overlay is shifted to fit instead
+/// ([`Holding::boundary`]), so a holder never moves its controls sideways to
+/// make room for a bubble below them, nor down for one beside them. Room
+/// below an overlay beside its anchor moves only what follows the holder,
+/// as room below a bubble under its anchor does.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Reach {
+    /// Overlays placed above or below their anchors.
+    down: Option<Rect>,
+    /// Overlays placed beside their anchors.
+    beside: Option<Rect>,
+}
+
+impl Reach {
+    fn add(&mut self, rect: Rect, axis: Axis) {
+        let slot = match axis {
+            Axis::Vertical => &mut self.down,
+            Axis::Horizontal => &mut self.beside,
+        };
+        *slot = Some(slot.map_or(rect, |u| u.union(rect)));
+    }
 }
 
 /// A holder the walk is inside.
@@ -101,6 +148,9 @@ struct Open {
     rect: Rect,
     /// The clip in force over it.
     clip: Rect,
+    /// Its declared padding: its content box is `rect` less this and less
+    /// `room`.
+    padding: Insets,
     /// The room in force for it: what it asked its parent for.
     asked: Insets,
     /// The room its content is laid out with in this walk: `asked`, or
@@ -144,17 +194,25 @@ impl Holding {
     }
 
     /// The walk is placing the holder `id` into `rect` under `clip`, with
-    /// `asked` the room in force for it. Its content is laid out with no
-    /// room until [`Holding::lay_out_with`] says how much it can spend.
-    /// `record` is false on a harvest walk.
-    pub fn enter(&mut self, id: String, rect: Rect, clip: Rect, asked: Insets, record: bool) {
+    /// its declared `padding` and `asked` the room in force for it. Its
+    /// content is laid out with no room until [`Holding::lay_out_with`] says
+    /// how much it can spend. `record` is false on a harvest walk.
+    pub fn enter(
+        &mut self,
+        id: String,
+        rect: Rect,
+        clip: Rect,
+        padding: Insets,
+        asked: Insets,
+        record: bool,
+    ) {
         let record = record.then(|| {
             self.held.push(Held {
                 id: id.clone(),
                 rect,
                 asked,
                 room: Insets::NONE,
-                overlays: None,
+                overlays: Reach::default(),
             });
             self.held.len() - 1
         });
@@ -162,6 +220,7 @@ impl Holding {
             id,
             rect,
             clip,
+            padding,
             asked,
             room: Insets::NONE,
             record,
@@ -211,16 +270,57 @@ impl Holding {
     /// An overlay was placed at `rect`: the nearest open holder holds it,
     /// and so does each one out from there until one that spends all the
     /// room it asked for and is not [`futile`] for it. Nothing holds an
-    /// overlay outside every holder.
-    pub fn hold(&mut self, rect: Rect) {
+    /// overlay outside every holder. `axis` is the axis the overlay was
+    /// placed along, which is the only axis it takes room on ([`Reach`]).
+    pub fn hold(&mut self, rect: Rect, axis: Axis) {
         for open in self.open.iter().rev() {
             if let Some(at) = open.record {
-                let held = &mut self.held[at];
-                held.overlays = Some(held.overlays.map_or(rect, |u| u.union(rect)));
+                self.held[at].overlays.add(rect, axis);
             }
-            if spends_all(open.room, open.asked) && futile(open.rect, open.room, rect).is_none() {
+            if spends_all(open.room, open.asked)
+                && futile(open.rect, open.room, rect, axis).is_none()
+            {
                 break;
             }
+        }
+    }
+
+    /// The range along `axis` an overlay `extent` long is shifted to fit
+    /// within, for an overlay placed across `axis`, as `(origin, length)`,
+    /// or `None` when the window bounds it as before.
+    ///
+    /// Across the page ([`Axis::Horizontal`], for an overlay below or above
+    /// its anchor): the content box of the outermost open holder, the card,
+    /// when it is at least `extent` wide. That is the box the page lays out
+    /// in, so the overlay lines up with the page's own content edge, and an
+    /// overlay that fits beside its trigger keeps its declared alignment. A
+    /// nearer holder is a tight box round one control, and fitting a
+    /// dropdown into it would slide the dropdown off its trigger with the
+    /// whole card empty beside it.
+    ///
+    /// Down the page ([`Axis::Vertical`], for an overlay beside its anchor):
+    /// from the top of the nearest open holder's content box, without end.
+    /// The overlay is shifted down rather than reach above its holder, where
+    /// no room is made and it would cover what lies above; what it reaches
+    /// below the holder is room below, which moves only what follows
+    /// ([`Reach`]).
+    #[must_use]
+    pub fn boundary(&self, axis: Axis, extent: f32) -> Option<(f32, f32)> {
+        let open = match axis {
+            Axis::Horizontal => self.open.first(),
+            Axis::Vertical => self.open.last(),
+        }?;
+        let content = open.rect.inset_edges(Insets {
+            top: open.padding.top + open.room.top,
+            right: open.padding.right + open.room.right,
+            bottom: open.padding.bottom + open.room.bottom,
+            left: open.padding.left + open.room.left,
+        });
+        match axis {
+            Axis::Horizontal => {
+                (content.w + 1.0 / 32.0 >= extent).then_some((content.x, content.w))
+            }
+            Axis::Vertical => Some((content.y, f32::INFINITY)),
         }
     }
 
@@ -244,34 +344,17 @@ impl Holding {
     pub fn needed(&self) -> BTreeMap<String, Insets> {
         let mut rooms: BTreeMap<String, Insets> = BTreeMap::new();
         for held in &self.held {
-            let Some(reach) = held.overlays else {
-                continue;
-            };
-            let own = held.rect.inset_edges(held.room);
-            let mut need = Insets {
-                top: settled(own.y - reach.y),
-                right: settled(reach.right() - own.right()),
-                bottom: settled(reach.bottom() - own.bottom()),
-                left: settled(own.x - reach.x),
-            };
-            // A side whose room bought nothing keeps the room it asked for.
-            // Asking for its reach past the box would ask for that room
-            // again on top of itself, every pass (see `futile`), and asking
-            // for what it spent would follow the slack its parent leaves it,
-            // which moves whenever a holder further out takes room.
-            if let Some(stuck) = futile(held.rect, held.room, reach) {
-                if stuck.top {
-                    need.top = held.asked.top;
-                }
-                if stuck.right {
-                    need.right = held.asked.right;
-                }
-                if stuck.bottom {
-                    need.bottom = held.asked.bottom;
-                }
-                if stuck.left {
-                    need.left = held.asked.left;
-                }
+            let mut need = Insets::NONE;
+            if let Some(reach) = held.overlays.down {
+                let side = held.need(reach, Axis::Vertical);
+                need.top = side.top;
+                need.bottom = side.bottom;
+            }
+            if let Some(reach) = held.overlays.beside {
+                let side = held.need(reach, Axis::Horizontal);
+                need.left = side.left;
+                need.right = side.right;
+                need.bottom = need.bottom.max(side.bottom);
             }
             if need == Insets::NONE {
                 continue;
@@ -288,6 +371,48 @@ impl Holding {
     }
 }
 
+impl Held {
+    /// The room `reach` (the overlays placed along `axis`) needs on that
+    /// axis's two sides, and below for an overlay beside its anchor
+    /// ([`Reach`]): how far it reaches past the box (the rect less the room
+    /// it was laid out with). The other sides are left at zero.
+    fn need(&self, reach: Rect, axis: Axis) -> Insets {
+        let own = self.rect.inset_edges(self.room);
+        let mut need = Insets::NONE;
+        match axis {
+            Axis::Vertical => {
+                need.top = settled(own.y - reach.y);
+                need.bottom = settled(reach.bottom() - own.bottom());
+            }
+            Axis::Horizontal => {
+                need.left = settled(own.x - reach.x);
+                need.right = settled(reach.right() - own.right());
+                need.bottom = settled(reach.bottom() - own.bottom());
+            }
+        }
+        // A side whose room bought nothing keeps the room it asked for.
+        // Asking for its reach past the box would ask for that room again on
+        // top of itself, every pass (see `futile`), and asking for what it
+        // spent would follow the slack its parent leaves it, which moves
+        // whenever a holder further out takes room.
+        if let Some(stuck) = futile(self.rect, self.room, reach, axis) {
+            if stuck.top {
+                need.top = self.asked.top;
+            }
+            if stuck.right {
+                need.right = self.asked.right;
+            }
+            if stuck.bottom {
+                need.bottom = self.asked.bottom;
+            }
+            if stuck.left {
+                need.left = self.asked.left;
+            }
+        }
+        need
+    }
+}
+
 /// Whether `room` is all of `asked`, on every side, to the room's own
 /// rounding.
 fn spends_all(room: Insets, asked: Insets) -> bool {
@@ -298,9 +423,10 @@ fn spends_all(room: Insets, asked: Insets) -> bool {
         && room.left >= asked.left - SLACK
 }
 
-/// The sides of a holder at `rect` laid out with `room` where room is in
-/// force and `overlay` still reaches past the holder's rect, or `None` when
-/// there is no such side.
+/// The sides of a holder at `rect` laid out with `room`, on the two sides
+/// of `axis` (the overlay's placement axis), where room is in force and
+/// `overlay` still reaches past the holder's rect, or `None` when there is
+/// no such side.
 ///
 /// A holder grows by its room only when its parent lets it. When the
 /// parent pins its rect, the room shrinks the box inside instead, and an
@@ -310,13 +436,14 @@ fn spends_all(room: Insets, asked: Insets) -> bool {
 /// pass. On such a side the holder keeps its room and passes the overlay
 /// out ([`Holding::hold`]), so a holder its parent pins settles one pass
 /// after it first spends room, and the next holder out one pass after that.
-fn futile(rect: Rect, room: Insets, overlay: Rect) -> Option<Sides> {
+fn futile(rect: Rect, room: Insets, overlay: Rect, axis: Axis) -> Option<Sides> {
     const SLACK: f32 = 1.0 / 32.0;
+    let down = axis == Axis::Vertical;
     let sides = Sides {
-        top: room.top > 0.0 && rect.y - overlay.y > SLACK,
-        right: room.right > 0.0 && overlay.right() - rect.right() > SLACK,
+        top: down && room.top > 0.0 && rect.y - overlay.y > SLACK,
+        right: !down && room.right > 0.0 && overlay.right() - rect.right() > SLACK,
         bottom: room.bottom > 0.0 && overlay.bottom() - rect.bottom() > SLACK,
-        left: room.left > 0.0 && rect.x - overlay.x > SLACK,
+        left: !down && room.left > 0.0 && rect.x - overlay.x > SLACK,
     };
     (sides.top || sides.right || sides.bottom || sides.left).then_some(sides)
 }
@@ -430,21 +557,45 @@ mod tests {
             "/h".into(),
             Rect::new(100.0, 100.0, 50.0, 70.0),
             everywhere(),
+            Insets::NONE,
             room,
             true,
         );
         holding.lay_out_with(room);
         // An overlay 20 left of the box and 30 below it.
-        holding.hold(Rect::new(80.0, 148.0, 60.0, 22.0));
+        holding.hold(Rect::new(80.0, 148.0, 60.0, 22.0), Axis::Vertical);
         holding.leave();
         let rooms = holding.needed();
+        // Placed below its anchor, it takes room below only: across, it is
+        // shifted to fit, never given room.
         assert_eq!(
             rooms["/h"],
             Insets {
-                top: 0.0,
-                right: 0.0,
                 bottom: 30.0,
+                ..Insets::NONE
+            }
+        );
+        // The same rect placed beside its anchor takes room on the left,
+        // and below, where it reaches past the box laid out with no room
+        // below; never above.
+        let mut holding = Holding::default();
+        holding.enter(
+            "/h".into(),
+            Rect::new(100.0, 100.0, 50.0, 70.0),
+            everywhere(),
+            Insets::NONE,
+            room,
+            true,
+        );
+        holding.lay_out_with(room);
+        holding.hold(Rect::new(80.0, 148.0, 60.0, 22.0), Axis::Horizontal);
+        holding.leave();
+        assert_eq!(
+            holding.needed()["/h"],
+            Insets {
                 left: 20.0,
+                bottom: 30.0,
+                ..Insets::NONE
             }
         );
     }
@@ -457,15 +608,23 @@ mod tests {
         // The inner holder spends what it asked for: the outer one holds
         // nothing.
         let mut holding = Holding::default();
-        holding.enter("/outer".into(), outer, everywhere(), Insets::NONE, true);
+        holding.enter(
+            "/outer".into(),
+            outer,
+            everywhere(),
+            Insets::NONE,
+            Insets::NONE,
+            true,
+        );
         holding.enter(
             "/outer/inner".into(),
             inner,
             everywhere(),
             Insets::NONE,
+            Insets::NONE,
             true,
         );
-        holding.hold(below);
+        holding.hold(below, Axis::Vertical);
         holding.leave();
         holding.leave();
         let rooms = holding.needed();
@@ -478,13 +637,27 @@ mod tests {
             ..Insets::NONE
         };
         let mut holding = Holding::default();
-        holding.enter("/outer".into(), outer, everywhere(), Insets::NONE, true);
-        holding.enter("/outer/inner".into(), inner, everywhere(), asked, true);
+        holding.enter(
+            "/outer".into(),
+            outer,
+            everywhere(),
+            Insets::NONE,
+            Insets::NONE,
+            true,
+        );
+        holding.enter(
+            "/outer/inner".into(),
+            inner,
+            everywhere(),
+            Insets::NONE,
+            asked,
+            true,
+        );
         holding.lay_out_with(Insets::NONE);
-        holding.hold(below);
+        holding.hold(below, Axis::Vertical);
         // Inside a modal: held by nothing.
         let open = holding.set_aside();
-        holding.hold(Rect::new(500.0, 500.0, 10.0, 10.0));
+        holding.hold(Rect::new(500.0, 500.0, 10.0, 10.0), Axis::Vertical);
         holding.restore(open);
         holding.leave();
         holding.leave();
@@ -497,31 +670,86 @@ mod tests {
 
     #[test]
     fn a_room_that_bought_nothing_stays_put_and_the_overlay_goes_out() {
-        // A cell its parent pins at 100 wide holds a menu that reaches 2
-        // past it on the right. With 2 of room in force the cell's rect is
-        // still 100 wide: the room only narrowed the box inside it.
+        // A cell its parent pins at 10 tall holds a menu that reaches 40
+        // below it. With 40 of room in force the cell's rect is still 10
+        // tall: the room only shrank the box inside it.
         let row = Rect::new(0.0, 0.0, 400.0, 10.0);
         let cell = Rect::new(0.0, 0.0, 100.0, 10.0);
-        let menu = Rect::new(0.0, 10.0, 102.0, 40.0);
+        let menu = Rect::new(0.0, 10.0, 100.0, 40.0);
         let room = Insets {
-            right: 2.0,
+            bottom: 40.0,
             ..Insets::NONE
         };
         let mut holding = Holding::default();
-        holding.enter("/row".into(), row, everywhere(), Insets::NONE, true);
-        holding.enter("/row/cell".into(), cell, everywhere(), room, true);
+        holding.enter(
+            "/row".into(),
+            row,
+            everywhere(),
+            Insets::NONE,
+            Insets::NONE,
+            true,
+        );
+        holding.enter(
+            "/row/cell".into(),
+            cell,
+            everywhere(),
+            Insets::NONE,
+            room,
+            true,
+        );
         holding.lay_out_with(room);
-        holding.hold(menu);
+        holding.hold(menu, Axis::Vertical);
         holding.leave();
         holding.leave();
         let rooms = holding.needed();
-        // Not 4, which would ask for the room again on top of itself, and
-        // 6 the pass after, and so on.
-        assert_eq!(rooms["/row/cell"].right, 2.0);
+        // Not 80, which would ask for the room again on top of itself, and
+        // 120 the pass after, and so on.
         assert_eq!(rooms["/row/cell"].bottom, 40.0);
         // The row holds what the cell could not.
         assert_eq!(rooms["/row"].bottom, 40.0);
-        assert_eq!(rooms["/row"].right, 0.0);
+    }
+
+    #[test]
+    fn the_boundary_across_is_the_card_and_down_is_the_nearest_holder() {
+        let mut holding = Holding::default();
+        let padding = Insets {
+            top: 0.0,
+            right: 16.0,
+            bottom: 0.0,
+            left: 16.0,
+        };
+        holding.enter(
+            "/card".into(),
+            Rect::new(0.0, 0.0, 400.0, 100.0),
+            everywhere(),
+            padding,
+            Insets::NONE,
+            true,
+        );
+        holding.enter(
+            "/card/cell".into(),
+            Rect::new(16.0, 0.0, 40.0, 40.0),
+            everywhere(),
+            Insets::NONE,
+            Insets::NONE,
+            true,
+        );
+        // Across, the card's content box, even for a bubble the cell could
+        // hold; one wider than the card is bounded by the window.
+        assert_eq!(
+            holding.boundary(Axis::Horizontal, 30.0),
+            Some((16.0, 368.0))
+        );
+        assert_eq!(
+            holding.boundary(Axis::Horizontal, 60.0),
+            Some((16.0, 368.0))
+        );
+        assert_eq!(holding.boundary(Axis::Horizontal, 500.0), None);
+        // Down the page: from the nearest holder's top, without end.
+        assert_eq!(
+            holding.boundary(Axis::Vertical, 500.0),
+            Some((0.0, f32::INFINITY))
+        );
     }
 
     #[test]
@@ -548,9 +776,10 @@ mod tests {
             Rect::new(0.0, 0.0, 10.0, 10.0),
             everywhere(),
             Insets::NONE,
+            Insets::NONE,
             false,
         );
-        holding.hold(Rect::new(0.0, 10.0, 10.0, 5.0));
+        holding.hold(Rect::new(0.0, 10.0, 10.0, 5.0), Axis::Vertical);
         holding.leave();
         assert!(holding.is_empty());
         assert!(holding.needed().is_empty());

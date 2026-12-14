@@ -17,7 +17,7 @@ use gorgon_petra_compound::calendar::{
 };
 
 use super::Page;
-use super::common::{body, column, path_has, row, sp, wrapped};
+use super::common::{body, column, halves, path_has, sp, wrapped};
 
 /// One pane's owner key, wrapping [`CalendarCompound::view`]'s own
 /// `"calendar"` root so all three panes can nest that key as a sibling
@@ -162,14 +162,22 @@ impl Page for CalendarCompoundPage {
                          inclusive between two picks, Multi toggles each \
                          day on its own.",
                     ),
-                    row(
+                    // Halves, not a row: each pane's calendar is 288 wide
+                    // and hangs below a field half that, and a card makes
+                    // room for it below, never beside. Three in a row of
+                    // 868 laid the Range calendar on the Multi one.
+                    halves(
                         "calc-row",
                         sp("spacing.lg"),
                         vec![
                             self.single.view(SINGLE, "Single"),
                             self.range.view(RANGE, "Range"),
-                            self.multi.view(MULTI, "Multi"),
                         ],
+                    ),
+                    halves(
+                        "calc-row-more",
+                        sp("spacing.lg"),
+                        vec![self.multi.view(MULTI, "Multi")],
                     ),
                 ],
             )],

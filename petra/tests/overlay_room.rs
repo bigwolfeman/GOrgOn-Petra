@@ -127,6 +127,16 @@ fn inside(inner: Rect, outer: Rect) -> bool {
         && inner.bottom() <= outer.bottom() + 0.01
 }
 
+/// `inner` is inside `outer` along `axis`: a holder makes room only along
+/// its overlay's placement axis, and an overlay wider than its holder
+/// reaches past it across that axis.
+fn inside_along(inner: Rect, outer: Rect, axis: Axis) -> bool {
+    match axis {
+        Axis::Vertical => inner.y >= outer.y - 0.01 && inner.bottom() <= outer.bottom() + 0.01,
+        Axis::Horizontal => inner.x >= outer.x - 0.01 && inner.right() <= outer.right() + 0.01,
+    }
+}
+
 #[test]
 fn an_overlay_that_does_not_opt_in_shifts_nothing_when_it_opens() {
     let (shut, shut_passes) = frame(&page(100.0, 200.0, Edge::Bottom, false, false));
@@ -145,7 +155,14 @@ fn a_holder_grows_by_its_open_overlay_and_what_follows_moves_down() {
     let (open, passes) = frame(&page(100.0, 200.0, Edge::Bottom, true, true));
     let cell = rect(&open, "/cell");
     let bubble = rect(&open, "/bubble");
-    assert!(inside(bubble, cell), "{bubble:?} leaves {cell:?}");
+    assert!(
+        inside_along(bubble, cell, Axis::Vertical),
+        "{bubble:?} leaves {cell:?}"
+    );
+    // Room is made below only: the cell is as wide as with the bubble shut,
+    // and what sits beside it stays put.
+    assert_eq!(cell.w, rect(&shut, "/cell").w);
+    assert_eq!(rect(&open, "/beside"), rect(&shut, "/beside"));
     assert_eq!(rect(&open, "/trigger"), rect(&shut, "/trigger"));
     assert!(
         bubble.y >= rect(&open, "/trigger").bottom(),
@@ -164,11 +181,12 @@ fn a_top_overlay_takes_room_above_and_pushes_its_trigger_down() {
     let (open, _) = frame(&page(100.0, 200.0, Edge::Top, true, true));
     let trigger = rect(&open, "/trigger");
     let bubble = rect(&open, "/bubble");
-    assert!(inside(bubble, rect(&open, "/cell")));
+    assert!(inside_along(bubble, rect(&open, "/cell"), Axis::Vertical));
     assert!(
         bubble.bottom() <= trigger.y + 0.01,
         "the bubble stays above"
     );
+    assert_eq!(trigger.x, rect(&shut, "/trigger").x);
     assert_eq!(trigger.y, rect(&shut, "/trigger").y + BUBBLE.h);
 }
 
@@ -256,9 +274,13 @@ fn a_row_of_holders_settles_inside_the_bound_with_no_overlay_on_another() {
                 .child(bubble(*edge))
         })
         .collect();
+    // Room is made only along a bubble's placement axis, so a bubble below
+    // or above its trigger reaches past its cell across the row. The gap is
+    // what it reaches, as a page leaves room between such cells.
     let mut row = ViewNode::new(NodeKind::Stack, "row").with_props(Props {
         axis: Some(Axis::Horizontal),
         align: Some(gorgon_petra::geom::Align::Start),
+        spacing: gorgon_petra::testing::gap(BUBBLE.w - TRIGGER.w),
         ..Props::default()
     });
     for cell in cells {
@@ -283,7 +305,14 @@ fn a_row_of_holders_settles_inside_the_bound_with_no_overlay_on_another() {
     assert_eq!(bubbles.len(), edges.len());
     for (i, a) in bubbles.iter().enumerate() {
         let cell = rect(&frame, &format!("/cell{i}"));
-        assert!(inside(*a, cell), "bubble {i} {a:?} leaves {cell:?}");
+        let along = match edges[i] {
+            Edge::Top | Edge::Bottom => Axis::Vertical,
+            Edge::Left | Edge::Right => Axis::Horizontal,
+        };
+        assert!(
+            inside_along(*a, cell, along),
+            "bubble {i} {a:?} leaves {cell:?}"
+        );
         for b in &bubbles[i + 1..] {
             assert!(!a.overlaps(*b), "{a:?} overlaps {b:?}");
         }
@@ -340,7 +369,7 @@ fn a_pinned_holder_keeps_its_content_whole_and_the_next_holder_out_makes_the_roo
     assert_eq!(rect(&held, "/inner").size(), TRIGGER);
     let bubble = rect(&held, "/bubble");
     assert!(
-        inside(bubble, rect(&held, "/outer")),
+        inside_along(bubble, rect(&held, "/outer"), Axis::Vertical),
         "{bubble:?} leaves the outer holder"
     );
     assert_eq!(
@@ -383,7 +412,7 @@ fn nested_holders_settle_with_the_room_on_the_inner_one() {
     let (floating, _) = frame(&cell(false));
     let (held, passes) = frame(&cell(true));
     let bubble = rect(&held, "/bubble");
-    assert!(inside(bubble, rect(&held, "/inner")));
+    assert!(inside_along(bubble, rect(&held, "/inner"), Axis::Vertical));
     // All of the room is the inner holder's: the outer one ends where its
     // content does, with no room of its own left over.
     assert_eq!(
@@ -430,7 +459,11 @@ fn a_point_overlay_is_held_and_a_window_overlay_is_not() {
             .child(block("after", Size::new(100.0, 20.0)))
     };
     let (point, passes) = frame(&with(Anchor::Point { x: 20.0, y: 20.0 }));
-    assert!(inside(rect(&point, "/bubble"), rect(&point, "/cell")));
+    assert!(inside_along(
+        rect(&point, "/bubble"),
+        rect(&point, "/cell"),
+        Axis::Vertical
+    ));
     assert_eq!(passes, 2);
     let (modal, passes) = frame(&with(Anchor::Viewport));
     assert_eq!(
@@ -479,22 +512,18 @@ fn a_centred_row_keeps_its_cells_on_one_line_when_one_holds_a_menu() {
     };
     let (shut, _) = frame(&row(false));
     let (open, passes) = frame(&row(true));
-    // The bubble is wider than its trigger, so the cells after it move
-    // right by the difference; nothing moves up or down.
+    // The bubble is wider than its trigger, and nothing moves for that:
+    // room is made below it only. Nothing moves up or down either.
     for tail in ["/trigger", "/tall", "/short"] {
-        assert_eq!(rect(&open, tail).y, rect(&shut, tail).y, "`{tail}` moved");
+        assert_eq!(rect(&open, tail), rect(&shut, tail), "`{tail}` moved");
     }
-    assert_eq!(
-        rect(&open, "/tall").x,
-        rect(&shut, "/tall").x + BUBBLE.w - TRIGGER.w
-    );
     let bubble = rect(&open, "/bubble");
     assert!(
-        inside(bubble, rect(&open, "/held")),
+        inside_along(bubble, rect(&open, "/held"), Axis::Vertical),
         "{bubble:?} leaves its cell"
     );
     assert!(
-        inside(bubble, rect(&open, "/row")),
+        inside_along(bubble, rect(&open, "/row"), Axis::Vertical),
         "{bubble:?} leaves the row"
     );
     assert_eq!(rect(&open, "/after").y, bubble.bottom());
@@ -548,7 +577,7 @@ fn a_cell_pinned_narrower_than_its_menu_settles_and_the_row_holds_the_menu() {
     let bubble = rect(&held, "/bubble");
     assert_eq!(bubble.y, rect(&held, "/trigger").bottom());
     assert!(
-        inside(bubble, rect(&held, "/row")),
+        inside_along(bubble, rect(&held, "/row"), Axis::Vertical),
         "{bubble:?} leaves the row"
     );
     assert!(rect(&held, "/after").y >= bubble.bottom());
@@ -586,7 +615,7 @@ fn a_held_overlay_below_the_fold_of_a_scroll_stays_at_its_trigger() {
         trigger.bottom(),
         "the window's edge moved {bubble:?}"
     );
-    assert!(inside(bubble, rect(&held, "/cell")));
+    assert!(inside_along(bubble, rect(&held, "/cell"), Axis::Vertical));
     assert_eq!(rect(&held, "/after").y, bubble.bottom());
 }
 
@@ -651,4 +680,96 @@ fn a_centred_row_lines_up_a_cell_whose_room_is_inside_it() {
     );
     assert_eq!(rect(&open, "/after").y, bubble.bottom());
     assert_eq!(passes, 2);
+}
+
+/// A bubble wider than its cell, near the right edge of the card that holds
+/// the row: the ladder keeps it below its trigger, and then shifts it left
+/// until it fits the card's content box (floating-ui's `shift`). Nothing in
+/// the card moves sideways to make it room, and the caret still points at
+/// the trigger.
+#[test]
+fn a_held_bubble_shifts_across_to_fit_its_card_and_nothing_moves_sideways() {
+    const PAD: f32 = 16.0;
+    const CARD: f32 = 320.0;
+    let tree = |open: bool| {
+        let mut cell = ViewNode::new(NodeKind::Stack, "cell")
+            .with_props(Props {
+                axis: Some(Axis::Vertical),
+                align: Some(gorgon_petra::geom::Align::Start),
+                holds_overlays: Some(true),
+                ..Props::default()
+            })
+            .child(block("trigger", TRIGGER));
+        if open {
+            cell = cell.child(bubble(Edge::Bottom));
+        }
+        let row = ViewNode::new(NodeKind::Stack, "row")
+            .with_props(Props {
+                axis: Some(Axis::Horizontal),
+                align: Some(gorgon_petra::geom::Align::Start),
+                spacing: gorgon_petra::testing::gap(0.0),
+                ..Props::default()
+            })
+            .child(block("indent", Size::new(200.0, 1.0)))
+            .child(cell)
+            .child(block("beside", Size::new(8.0, 20.0)));
+        let mut card = ViewNode::new(NodeKind::Stack, "card")
+            .with_props(Props {
+                axis: Some(Axis::Vertical),
+                align: Some(gorgon_petra::geom::Align::Start),
+                padding: Some(gorgon_petra::testing::gap_insets(
+                    gorgon_petra::geom::Insets {
+                        top: PAD,
+                        right: PAD,
+                        bottom: PAD,
+                        left: PAD,
+                    },
+                )),
+                holds_overlays: Some(true),
+                ..Props::default()
+            })
+            .child(row);
+        card.constraints.horizontal.min = Some(CARD);
+        card.constraints.horizontal.max = Some(CARD);
+        ViewNode::new(NodeKind::Stack, "page")
+            .with_props(Props {
+                axis: Some(Axis::Vertical),
+                align: Some(gorgon_petra::geom::Align::Start),
+                ..Props::default()
+            })
+            .child(block("lead", Size::new(10.0, 40.0)))
+            .child(card)
+            .child(block("after", Size::new(100.0, 20.0)))
+    };
+    let (shut, _) = frame(&tree(false));
+    let (open, passes) = frame(&tree(true));
+    assert_eq!(passes, 2);
+    let card = rect(&open, "/card");
+    let trigger = rect(&open, "/trigger");
+    let bubble = rect(&open, "/bubble");
+    // The ladder's side stands: below the trigger.
+    assert_eq!(bubble.y, trigger.bottom());
+    // Unshifted it would start at the trigger's x, 216, and end at 336,
+    // past the card's content edge at 304.
+    assert_eq!(bubble.right(), card.right() - PAD, "not shifted to fit");
+    assert!(inside(bubble, card), "{bubble:?} leaves {card:?}");
+    for tail in ["/trigger", "/cell", "/beside"] {
+        assert_eq!(
+            rect(&open, tail).x,
+            rect(&shut, tail).x,
+            "`{tail}` moved sideways"
+        );
+    }
+    assert_eq!(card.w, CARD);
+    // The caret still points at the trigger's centre.
+    let at = open
+        .placements
+        .iter()
+        .position(|p| p.id.ends_with("/bubble"))
+        .expect("the bubble is placed");
+    let caret = open.content[at]
+        .caret
+        .expect("an anchored bubble draws a caret");
+    assert_eq!(caret.tip_x, trigger.x + trigger.w / 2.0);
+    assert!(caret.tip_x > bubble.x && caret.tip_x < bubble.right());
 }

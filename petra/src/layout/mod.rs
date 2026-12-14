@@ -344,6 +344,10 @@ pub struct ScrollFrame {
     /// is settled (always, at place time), the open offer otherwise. A
     /// [`ContainerRelative`](crate::tree::ContainerRelative) size reads it.
     pub viewport: SizeProposal,
+    /// How far the scroll has moved its content, on each axis: zero while
+    /// measuring, the clamped offsets it placed with while placing. A held
+    /// point anchor reads it (`overlay_surface`).
+    pub offset: crate::geom::Point,
 }
 
 /// The chain of `scroll` ancestors in force at one point in the walk,
@@ -1268,7 +1272,9 @@ fn place_node(
         let id = path.id();
         let room = ctx.cache.room(&id);
         let real = ctx.anchors.harvest.is_none();
-        ctx.holding.enter(id, slot.rect, slot.clip, room, real);
+        let padding = ctx.padding(&node.props.padding);
+        ctx.holding
+            .enter(id, slot.rect, slot.clip, padding, room, real);
         if room != Insets::NONE {
             let spend = room_to_spend(node, ctx, path, room, slot.rect.size());
             ctx.holding.lay_out_with(spend);
@@ -2407,6 +2413,7 @@ mod tests {
                 hug_content: false,
             },
             viewport: super::SizeProposal::unspecified(),
+            offset: crate::geom::Point::default(),
         };
 
         let mut h = Harness::new();

@@ -221,8 +221,33 @@ pub fn place(
         );
     }
 
-    let x = clamp_axis(plan.x, natural.w, viewport.x, viewport.w, surface.clamp);
-    let y = clamp_axis(plan.y, natural.h, viewport.y, viewport.h, surface.clamp);
+    let placed_along = placement_axis(surface.anchor);
+    let mut x = clamp_axis(plan.x, natural.w, viewport.x, viewport.w, surface.clamp);
+    let mut y = clamp_axis(plan.y, natural.h, viewport.y, viewport.h, surface.clamp);
+    // A held surface is then shifted across its placement axis to fit the
+    // holder's content box, as floating-ui's `shift` follows `flip`: the
+    // holder never makes room sideways, so it never moves its controls to
+    // make it (`crate::layout::hold::Holding::boundary`). A shift, whatever
+    // the clamp rule: the box keeps the extent the ladder gave it. Along
+    // the placement axis, and for a surface nobody holds, the window alone
+    // bounds it, as above.
+    if page_clip.is_some() {
+        let across = match placed_along {
+            Axis::Vertical => &mut x,
+            Axis::Horizontal => &mut y,
+        };
+        let (v0, vlen) = match placed_along {
+            Axis::Vertical => (viewport.x, viewport.w),
+            Axis::Horizontal => (viewport.y, viewport.h),
+        };
+        if let Some((b0, blen)) = ctx.holding.boundary(placed_along.cross(), across.extent) {
+            let lo = b0.max(v0);
+            let hi = (b0 + blen).min(v0 + vlen);
+            if hi - lo + 1.0 / 32.0 >= across.extent {
+                across.origin = clamp_origin(across.origin, across.extent, lo, hi - lo);
+            }
+        }
+    }
     let (scroll_x, scroll_y) = (x.scrolls, y.scrolls);
 
     let rect = Rect::new(x.origin, y.origin, x.extent, y.extent);
@@ -308,7 +333,7 @@ pub fn place(
     // nothing.
     let on_the_page = surface.anchor.on_the_page();
     if on_the_page && ctx.anchors.harvest.is_none() {
-        ctx.holding.hold(rect);
+        ctx.holding.hold(rect, placed_along);
     }
 
     sink.enter(me);
@@ -862,9 +887,22 @@ fn anchor_placement(
             let Anchor::Point { x, y } = anchor else {
                 unreachable!("resolve_anchor_kind returned Point for a non-Point anchor")
             };
+            // A held point is in the page's coordinates: the scrolls above
+            // it move it with the page, so its holder's room does not change
+            // as the page scrolls (`place`).
+            let (dx, dy) = if whole_anchor {
+                ctx.scroll
+                    .frames()
+                    .iter()
+                    .fold((0.0, 0.0), |(dx, dy), frame| {
+                        (dx + frame.offset.x, dy + frame.offset.y)
+                    })
+            } else {
+                (0.0, 0.0)
+            };
             AnchorPlan {
-                x: AxisPlacement::point(*x, Grow::Forward),
-                y: AxisPlacement::point(*y, Grow::Forward),
+                x: AxisPlacement::point(*x - dx, Grow::Forward),
+                y: AxisPlacement::point(*y - dy, Grow::Forward),
                 anchored: None,
             }
         }
@@ -1471,6 +1509,15 @@ fn collect_surface_scopes(
         collect_surface_scopes(child, path, out);
     }
     path.pop();
+}
+
+/// The axis a surface is placed along: the axis of its anchor's edge, so
+/// below or above its anchor is [`Axis::Vertical`]. A point drops down from
+/// where it is, as a context menu does.
+fn placement_axis(anchor: &Anchor) -> Axis {
+    anchor
+        .node_terms()
+        .map_or(Axis::Vertical, |terms| terms.edge.axis())
 }
 
 /// `window` without bound along every axis one of `frames` scrolls.

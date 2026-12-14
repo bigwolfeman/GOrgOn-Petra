@@ -1116,19 +1116,36 @@ mod tests {
     /// [`frame_of`], and how many layout passes it took to settle its
     /// overlay room.
     fn frame_and_passes(app: &mut Catalog) -> (PetrifiedFrame, usize) {
-        let root = app.view();
+        frame_of_root(&app.view())
+    }
+
+    /// `root` petrified as [`frame_and_passes`] petrifies a view.
+    fn frame_of_root(root: &ViewNode) -> (PetrifiedFrame, usize) {
+        frame_scrolled(root, Size::new(WINDOW[0], WINDOW[1]), 0.0)
+    }
+
+    /// The catalog's page scroll, as the shell names it.
+    const MAIN_SCROLL: &str = "/page/shell/main-scroll";
+
+    /// `root` petrified in a window `window` big, with the page scrolled
+    /// down by `offset`.
+    fn frame_scrolled(root: &ViewNode, window: Size, offset: f32) -> (PetrifiedFrame, usize) {
         // The shipped transition registry, as `Host::new` installs it: the
         // toggle page names `toggle-knob`, and a registry without it refuses
         // the tree.
         let mut registry = Registry::with_vocabulary(standard_vocabulary());
         gorgon_petra::anim::shipped_registry().declare_into(&mut registry);
         let mut harness = Harness::new();
-        let viewport = Viewport::new(Size::new(WINDOW[0], WINDOW[1]), ThemeMode::Dark);
+        harness
+            .state
+            .scroll_offsets
+            .insert(MAIN_SCROLL.to_owned(), offset);
+        let viewport = Viewport::new(window, ThemeMode::Dark);
         harness.scale = viewport.scale;
         let mut ctx = harness.ctx();
         let frame = petrify(
             1,
-            validated_with(&root, &registry),
+            validated_with(root, &registry),
             &mut ctx,
             viewport,
             TransitionActivity::default(),
@@ -1136,12 +1153,222 @@ mod tests {
         (frame, ctx.holding.passes)
     }
 
-    /// Frame cost of a few pages, cold (a fresh cache per frame) and warm
-    /// (one cache across frames, as the host keeps it). Button, Data table
-    /// and Toggle hold no overlay; Popover, Menu and Tooltip do. The numbers
-    /// in the overlay-room note come from this probe. Run by hand, in
-    /// release:
-    /// `cargo test --release -p gorgon-petra-egui --bin gallery -- --ignored --nocapture frame_cost`.
+    /// Every overlay under `node`, as (path below the page body, node), a
+    /// flyout inside an open menu included.
+    fn overlays_under<'a>(node: &'a ViewNode, path: &str, out: &mut Vec<(String, &'a ViewNode)>) {
+        for child in &node.children {
+            let path = format!("{path}/{}", child.key.as_str());
+            if child.semantics.role == Some(gorgon_petra::tree::Role::Overlay) {
+                out.push((path.clone(), child));
+            }
+            overlays_under(child, &path, out);
+        }
+    }
+
+    /// `node` without the subtree at `keys`, a run of keys from some node
+    /// down: the page with that one overlay shut.
+    fn without_path(node: &ViewNode, keys: &[&str]) -> ViewNode {
+        let mut bare = node.clone();
+        bare.children = node
+            .children
+            .iter()
+            .filter(|child| !(keys.len() == 1 && child.key.as_str() == keys[0]))
+            .map(|child| {
+                let rest = if child.key.as_str() == keys[0] {
+                    &keys[1..]
+                } else {
+                    keys
+                };
+                std::sync::Arc::new(without_path(child, rest))
+            })
+            .collect();
+        bare
+    }
+
+    /// The axis an overlay is placed along: its anchor edge's, and down for
+    /// a point, as `layout::overlay_surface` reads it.
+    fn placed_along(anchor: Option<&gorgon_petra::tree::Anchor>) -> gorgon_petra::geom::Axis {
+        anchor
+            .and_then(gorgon_petra::tree::Anchor::node_terms)
+            .map_or(gorgon_petra::geom::Axis::Vertical, |terms| {
+                terms.edge.axis()
+            })
+    }
+
+    /// A context menu a card holds is placed at a point on the page, not in
+    /// the window: as the page scrolls, the card's room does not change and
+    /// the menu moves with the card. And a press on a scrolled page opens
+    /// the menu where the press landed.
+    #[test]
+    fn a_held_context_menu_keeps_its_room_and_its_place_as_the_page_scrolls() {
+        // Short, so the page overflows and the offsets below are real.
+        let window = Size::new(WINDOW[0], 300.0);
+        let mut app = Catalog::on_page("Context menu");
+        let tail = |frame: &PetrifiedFrame, tail: &str| {
+            frame
+                .placements
+                .iter()
+                .find(|p| p.id.ends_with(tail))
+                .map(|p| p.rect)
+                .unwrap_or_else(|| panic!("no placement ends with {tail}"))
+        };
+        let card = format!(
+            "page-with-sections/{}",
+            app.page_body().children[0].key.as_str()
+        );
+        let (still, _) = frame_scrolled(&app.view(), window, 0.0);
+        assert!(
+            still.scroll_overflow(MAIN_SCROLL, gorgon_petra::geom::Axis::Vertical) > 200.0,
+            "the page must overflow the short window for this test to scroll it"
+        );
+        let held = tail(&still, &card);
+        let menu = tail(&still, "/ctx");
+        for offset in [60.0, 140.0, 200.0] {
+            let (scrolled, _) = frame_scrolled(&app.view(), window, offset);
+            let now = tail(&scrolled, &card);
+            assert_eq!(
+                (now.w, now.h),
+                (held.w, held.h),
+                "scrolling by {offset} changed the card's room"
+            );
+            assert_eq!(now.y, held.y - offset);
+            let moved = tail(&scrolled, "/ctx");
+            assert_eq!((moved.x, moved.y), (menu.x, menu.y - offset));
+        }
+
+        // Shut the menu, scroll the shut page, and press the trigger. The
+        // page is shorter with the menu shut, so the offset is one the shut
+        // page can take.
+        let press = |pos: Point| InputEvent::PointerPressed {
+            pos,
+            button: PointerButton::Primary,
+            modifiers: Modifiers::NONE,
+        };
+        let trigger = |frame: &PetrifiedFrame| {
+            let placed = frame
+                .placements
+                .iter()
+                .find(|p| p.id.ends_with("/show-ctx"))
+                .expect("the trigger");
+            (
+                Route::Pointer {
+                    node: placed.id.clone(),
+                },
+                Point::new(placed.rect.x + 4.0, placed.rect.y + 4.0),
+            )
+        };
+        let (route, pos) = trigger(&still);
+        app.handle(&press(pos), &route, Some(&still));
+        let (shut, _) = frame_scrolled(&app.view(), window, 0.0);
+        assert!(
+            !shut.placements.iter().any(|p| p.id.ends_with("/ctx")),
+            "the first press shuts the menu that was open at rest"
+        );
+        let offset =
+            (shut.scroll_overflow(MAIN_SCROLL, gorgon_petra::geom::Axis::Vertical) / 2.0).floor();
+        assert!(offset > 20.0, "the shut page must still scroll");
+        let (shut, _) = frame_scrolled(&app.view(), window, offset);
+        let (route, pos) = trigger(&shut);
+        app.handle(&press(pos), &route, Some(&shut));
+        let (opened, _) = frame_scrolled(&app.view(), window, offset);
+        let menu = tail(&opened, "/ctx");
+        assert_eq!(
+            (menu.x, menu.y),
+            (pos.x, pos.y),
+            "the menu opens where the press landed on the scrolled page"
+        );
+    }
+
+    /// A held card never moves its controls across an overlay's placement
+    /// axis. For each overlay a card holds, the page is laid out with that
+    /// one overlay shut and again with it open: every control in the card,
+    /// its own trigger included, keeps the x it has (the y, for an overlay
+    /// beside its trigger). Room along the placement axis may move what
+    /// follows; across it, the overlay is shifted to fit instead
+    /// (`layout::hold`).
+    #[test]
+    fn every_trigger_in_a_held_card_keeps_its_place_across_its_overlay() {
+        use gorgon_petra::geom::Axis;
+        let mut app = Catalog::default();
+        let mut moved = Vec::new();
+        let mut triggers = 0;
+        for index in 0..app.roster.len() {
+            app.page = index;
+            if !app.current().is_built() {
+                continue;
+            }
+            let page = app.current().row.component;
+            let column = app.page_body();
+            let root = app.view();
+            // A window tall enough that no page scrolls: an overlay that
+            // makes the page overflow brings in the scroll bar, whose gutter
+            // narrows the page, and that is not room across the row.
+            let tall = Size::new(WINDOW[0], 8000.0);
+            let (open, _) = frame_scrolled(&root, tall, 0.0);
+            let find = |frame: &PetrifiedFrame, tail: &str| {
+                frame
+                    .placements
+                    .iter()
+                    .find(|p| p.id.ends_with(tail))
+                    .map(|p| (p.id.clone(), p.rect))
+            };
+            for card in &column.children {
+                let card_path = format!("page-with-sections/{}", card.key.as_str());
+                let mut found = Vec::new();
+                overlays_under(card, &card_path, &mut found);
+                let overlay_ids: Vec<String> = found
+                    .iter()
+                    .filter_map(|(path, _)| find(&open, &format!("/{path}")).map(|(id, _)| id))
+                    .collect();
+                let in_card = format!("/{card_path}/");
+                for (path, node) in &found {
+                    let Some((own, _)) = find(&open, &format!("/{path}")) else {
+                        continue;
+                    };
+                    let anchor = node.props.anchor.as_ref();
+                    let axis = placed_along(anchor);
+                    let trigger = match anchor {
+                        Some(gorgon_petra::tree::Anchor::Sibling { key, .. }) => {
+                            let parent = path.rsplit_once('/').map_or("", |(head, _)| head);
+                            Some(format!("/{parent}/{}", key.as_str()))
+                        }
+                        Some(gorgon_petra::tree::Anchor::Node { id, .. }) => Some(id.clone()),
+                        _ => None,
+                    };
+                    let keys: Vec<&str> = path.split('/').collect();
+                    let (shut, _) = frame_scrolled(&without_path(&root, &keys), tall, 0.0);
+                    let across = |rect: gorgon_petra::geom::Rect| match axis {
+                        Axis::Vertical => rect.x,
+                        Axis::Horizontal => rect.y,
+                    };
+                    if let Some(trigger) = &trigger
+                        && find(&shut, trigger).is_some()
+                    {
+                        triggers += 1;
+                    }
+                    for placed in open.placements.iter().filter(|p| {
+                        p.id.contains(&in_card)
+                            && !overlay_ids.iter().any(|o| p.id.starts_with(o.as_str()))
+                    }) {
+                        let Some(before) = shut.placements.iter().find(|p| p.id == placed.id)
+                        else {
+                            continue;
+                        };
+                        let (b, a) = (across(before.rect), across(placed.rect));
+                        if (b - a).abs() > 0.01 {
+                            moved.push(format!(
+                                "{page}: opening `{own}` moved `{}` across, from {b} to {a}",
+                                placed.id
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(moved.is_empty(), "{}", moved.join("\n"));
+        assert!(triggers > 12, "only {triggers} triggers were found");
+    }
+
     #[test]
     #[ignore = "a timing probe, run by hand"]
     fn frame_cost_of_pages() {

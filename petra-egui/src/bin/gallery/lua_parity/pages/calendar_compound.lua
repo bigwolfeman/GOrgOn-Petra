@@ -28,7 +28,7 @@ return ui.section({
         "calc-note",
         "The same triple as spec 009 T032, one pane per `Mode`: Single replaces the pick, Range fills inclusive between two picks, Multi toggles each day on its own."
       ),
-      common.row("calc-row", "spacing.lg", {
+      common.halves("calc-row", "spacing.lg", {
         common.column("single", "spacing.sm", {
           ui.heading({ key = "single-title", label = "Single" }),
           ui.calendar_compound("single-cal", {
@@ -61,6 +61,8 @@ return ui.section({
             },
           }),
         }),
+      }),
+      common.halves("calc-row-more", "spacing.lg", {
         common.column("multi", "spacing.sm", {
           ui.heading({ key = "multi-title", label = "Multi" }),
           ui.calendar_compound("multi-cal", {

@@ -361,6 +361,14 @@ pub fn place(
         // keeps content from ever drawing over the padding gutter, at either
         // scroll extreme.
         let child_slot = slot.with_rect(child_rect).clipped_to(content);
+        let (dx, dy) = match axis {
+            Axis::Vertical => (cross_offset, offset),
+            Axis::Horizontal => (offset, cross_offset),
+        };
+        let frame = ScrollFrame {
+            offset: crate::geom::Point { x: dx, y: dy },
+            ..frame
+        };
 
         ctx.within_scroll(frame, |ctx| {
             crate::layout::place(child, ctx, path, child_slot, sink);
@@ -725,6 +733,7 @@ fn frame_for(node: &ViewNode, path: &KeyPath, viewport: SizeProposal) -> ScrollF
         id: path.id(),
         props: node.props.scroll(),
         viewport,
+        offset: crate::geom::Point::default(),
     }
 }
 

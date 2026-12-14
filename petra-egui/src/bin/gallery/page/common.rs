@@ -112,6 +112,18 @@ pub fn thirds(key: &str, spacing: Option<TokenName>, children: Vec<ViewNode>) ->
         .with_children(children)
 }
 
+/// Two equal columns, one child in each: [`thirds`] for blocks too wide
+/// for a third of the row, such as a field whose calendar hangs below it.
+pub fn halves(key: &str, spacing: Option<TokenName>, children: Vec<ViewNode>) -> ViewNode {
+    ViewNode::new(NodeKind::Grid, key)
+        .with_props(Props {
+            columns: vec![TrackSize::Weight { weight: 1.0 }; 2],
+            column_spacing: spacing,
+            ..Props::default()
+        })
+        .with_children(children)
+}
+
 /// A horizontal run of blocks, centred on the cross axis.
 pub fn row(key: &str, spacing: Option<TokenName>, children: Vec<ViewNode>) -> ViewNode {
     ViewNode::new(NodeKind::Stack, key)

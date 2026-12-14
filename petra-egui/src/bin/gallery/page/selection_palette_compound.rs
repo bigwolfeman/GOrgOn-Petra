@@ -26,8 +26,9 @@ const MOVE_TRIGGER: &str = "move-selection";
 /// press visibly relocates it rather than moving it by a pixel no
 /// screenshot could tell apart from a rounding accident.
 ///
-/// `Anchor::Point` is viewport-relative, not page-body-relative, and the
-/// catalog's own index pane occupies roughly the left quarter of the
+/// `Anchor::Point` is window-relative (page-relative, the window at scroll
+/// offset zero, when a card holds the overlay), not page-body-relative, and
+/// the catalog's own index pane occupies roughly the left quarter of the
 /// 1200x900 logical window (`catalog::WINDOW`). A first version of this
 /// page anchored at `(24, 96)`: comfortably inside the page body by every
 /// other page's convention, and squarely on top of the index pane's own

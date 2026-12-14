@@ -10687,6 +10687,15 @@ mod tests {
             !cam.selected(MULTI_DAY_2),
             "day 2 must not start selected in Multi"
         );
+        // Multi has a row of its own under Single and Range, below the fold
+        // of the 900-tall window: scroll its calendar into view first, as a
+        // reader would.
+        let multi = cam.rect("multi/calendar/calendar");
+        let vp = cam.frame().viewport.size;
+        let below = multi.y + multi.h - vp.h + 24.0;
+        if below > 0.0 {
+            cam.scroll("main-scroll", -below);
+        }
         cam.click(MULTI_DAY_2);
         assert!(
             cam.selected(MULTI_DAY_2),
@@ -11367,7 +11376,8 @@ mod tests {
     /// wrapper class), so the picture is the untouched square tab plus the
     /// label bubble anchored to it — wider than the square it names, off
     /// the tab's edge (below at md, flipped above at the fold), centred on
-    /// the tab, and costing the tab's geometry nothing: the wrapped tab is
+    /// the tab or shifted along onto the card's content edge with the tab's
+    /// centre inside it, and costing the tab's geometry nothing: the wrapped tab is
     /// the same square as the plain one beside it.
     ///
     /// Falsified by dropping the bubble (no `label-tip` placement), by
@@ -11389,9 +11399,23 @@ mod tests {
             "the bubble hangs off the tab's edge — below, or flipped above at the fold — \
              not across it: bubble={bubble:?} tab={tab:?}"
         );
+        // Centred on the tab it labels where the card has room; here the
+        // tab sits on the card's content edge, so the bubble shifts right
+        // onto that edge rather than move the tab, and the tab's centre (where
+        // the caret points) stays well inside it.
+        let wrapped = cam.rect("popover-wrapped");
+        let centre = tab.x + tab.w / 2.0;
+        let centred = ((bubble.x + bubble.w / 2.0) - centre).abs() <= 4.0;
+        let shifted = (bubble.x - wrapped.x).abs() < 0.5;
         assert!(
-            ((bubble.x + bubble.w / 2.0) - (tab.x + tab.w / 2.0)).abs() <= 4.0,
-            "the bubble is centred on the tab it labels: bubble={bubble:?} tab={tab:?}"
+            centred || shifted,
+            "the bubble is centred on the tab it labels, or shifted onto the card's \
+             content edge: bubble={bubble:?} tab={tab:?} switcher={wrapped:?}"
+        );
+        assert!(
+            centre >= bubble.x + 8.0 && centre <= bubble.x + bubble.w - 8.0,
+            "the caret's point, the tab's centre, is inside the bubble: \
+             bubble={bubble:?} tab={tab:?}"
         );
         assert!(
             (tab.w - plain.w).abs() < 0.5 && (tab.h - plain.h).abs() < 0.5,

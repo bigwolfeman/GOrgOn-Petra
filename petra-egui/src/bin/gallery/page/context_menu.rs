@@ -185,10 +185,15 @@ impl Page for ContextMenu {
         )
     }
 
-    /// A secondary press on the trigger opens the menu at the press point —
+    /// A press on the trigger opens the menu at the press point —
     /// T014's own acceptance, a *real* right-click, not the primary-click
     /// stand-in this page used before the `Interaction::SecondaryClick`
-    /// variant existed.
+    /// variant existed. A primary press opens it the same way.
+    ///
+    /// The point is kept in page coordinates
+    /// ([`PetrifiedFrame::page_point`]): the card holds the menu, and a
+    /// held point anchor is read in the page's coordinates, so the menu
+    /// stays at the press while the page scrolls.
     ///
     /// Only fires from closed. A second secondary press while the menu is
     /// already open is left unconsumed here and falls through to the
@@ -199,7 +204,7 @@ impl Page for ContextMenu {
     /// dismissal `dismiss_requests` computes for the same press, the moment
     /// it lands outside the open menu's own rect — which the trigger's rect
     /// always is.
-    fn gesture(&mut self, event: &InputEvent, node: &str, _frame: &PetrifiedFrame) -> bool {
+    fn gesture(&mut self, event: &InputEvent, node: &str, frame: &PetrifiedFrame) -> bool {
         match event {
             InputEvent::PointerMoved { .. } if self.open => {
                 self.flyout = Self::over_submenu(node);
@@ -209,10 +214,10 @@ impl Page for ContextMenu {
             }
             InputEvent::PointerPressed {
                 pos,
-                button: PointerButton::Secondary,
+                button: PointerButton::Secondary | PointerButton::Primary,
                 ..
             } if !self.open && path_has(node, TRIGGER) => {
-                self.at = *pos;
+                self.at = frame.page_point(node, *pos);
                 self.open = true;
                 self.flyout = false;
                 return true;
